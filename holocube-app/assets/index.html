@@ -63,7 +63,12 @@
     <section class="card" data-mode="lyrics">
       <div class="head"><h2>Song lyrics</h2><label class="switch"><input type="checkbox" data-toggle="lyrics"><span></span></label></div>
       <label class="file">Song <input type="file" id="song-file" accept="audio/*" /></label>
-      <label class="file">Lyrics (.lrc) <input type="file" id="lrc-file" accept=".lrc,.txt,text/plain" /></label>
+      <div class="row">
+        <input type="text" id="lrc-query" placeholder="Song name and artist" />
+        <button id="lrc-find">Find lyrics</button>
+      </div>
+      <div id="lrc-results" class="results"></div>
+      <label class="file">…or your own lyrics file (.lrc) <input type="file" id="lrc-file" accept=".lrc,.txt,text/plain" /></label>
       <details><summary>…or paste timed lyrics</summary>
         <textarea id="lrc-text" rows="5" placeholder="[00:12.30] First line&#10;[00:15.80] Second line"></textarea>
       </details>
@@ -73,7 +78,7 @@
         <span id="lrc-offset-val">0.0 s</span>
       </div>
       <p class="now" id="lrc-now">—</p>
-      <p class="hint">Keep this page open while the song plays.</p>
+      <p class="hint">The song plays from this page on your phone (or a Bluetooth speaker connected to it). Keep this page open while it plays. Lyrics come from lrclib.net.</p>
     </section>
 
     <!-- Notifications -->

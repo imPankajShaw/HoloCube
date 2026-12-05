@@ -224,7 +224,37 @@ function setLyrics(text) {
 }
 $('song-file').addEventListener('change', (e) => {
   const f = e.target.files[0];
-  if (f) player.src = URL.createObjectURL(f);
+  if (!f) return;
+  player.src = URL.createObjectURL(f);
+  if (!$('lrc-query').value) $('lrc-query').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+});
+
+// Find timed lyrics online (the board looks them up on lrclib.net)
+const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+$('lrc-find').addEventListener('click', () => {
+  const q = $('lrc-query').value.trim();
+  if (!q) return toast('Type a song name first');
+  $('lrc-results').textContent = 'Searching…';
+  ui.send_message('find_lyrics', { q });
+});
+ui.on_message('find_lyrics_response', (d) => {
+  const box = $('lrc-results');
+  box.textContent = '';
+  if (d.error) { box.textContent = d.error; return; }
+  const songLen = isFinite(player.duration) ? player.duration : null;
+  d.results.forEach((r) => {
+    const b = document.createElement('button');
+    const close = songLen && Math.abs(songLen - r.duration) <= 3 ? ' ✓ matches your song length' : '';
+    b.innerHTML = `<b></b><small></small>`;
+    b.querySelector('b').textContent = `${r.track} — ${r.artist}`;
+    b.querySelector('small').textContent = `${r.album ? r.album + ' · ' : ''}${fmtTime(r.duration)}${close}`;
+    b.addEventListener('click', () => {
+      $('lrc-text').value = r.lrc;
+      setLyrics(r.lrc);
+      box.textContent = `Using: ${r.track} — ${r.artist}`;
+    });
+    box.appendChild(b);
+  });
 });
 $('lrc-file').addEventListener('change', async (e) => {
   const f = e.target.files[0];

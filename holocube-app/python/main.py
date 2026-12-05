@@ -12,6 +12,9 @@
 
 import base64
 import io
+import json
+import urllib.parse
+import urllib.request
 import math
 import threading
 import time
@@ -376,6 +379,35 @@ def on_notify(sid, data):
     toast("Notification sent")
 
 
+def on_find_lyrics(sid, data):
+    """Look up timed lyrics on LRCLIB (free community lyrics database)."""
+    q = str(data.get("q", "")).strip()
+    if not q:
+        return {"results": [], "error": "Type a song name first"}
+    url = "https://lrclib.net/api/search?" + urllib.parse.urlencode({"q": q})
+    req = urllib.request.Request(url, headers={"User-Agent": "HoloCube/1.0 (Arduino UNO Q lyrics display)"})
+    try:
+        with urllib.request.urlopen(req, timeout=12) as r:
+            items = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        log("lyrics search failed:", e)
+        return {"results": [], "error": "Lyrics search failed. Is the board online?"}
+    results = []
+    for it in items:
+        if it.get("syncedLyrics"):
+            results.append({
+                "track": it.get("trackName") or "",
+                "artist": it.get("artistName") or "",
+                "album": it.get("albumName") or "",
+                "duration": it.get("duration") or 0,
+                "lrc": it["syncedLyrics"],
+            })
+        if len(results) >= 8:
+            break
+    return {"results": results, "error": "" if results else "No timed lyrics found. Try other words."}
+
+
+ui.on_message("find_lyrics", on_find_lyrics)
 ui.on_message("get_state", on_get_state)
 ui.on_message("set_mode", on_set_mode)
 ui.on_message("set_settings", on_set_settings)
