@@ -69,10 +69,16 @@
       <div id="file-box"><label class="file">Song on your phone <input type="file" id="song-file" accept="audio/*" /></label></div>
       <div id="yt-box" hidden>
         <div class="row">
-          <input type="text" id="yt-url" placeholder="Paste a YouTube link" />
+          <input type="text" id="yt-url" placeholder="Song name, or a YouTube link" />
           <button id="yt-load">Load</button>
         </div>
-        <p class="hint"><a id="yt-search" href="https://m.youtube.com" target="_blank" rel="noopener">Search on YouTube</a>, tap Share › Copy link, then paste it here.</p>
+        <div id="yt-results" class="results"></div>
+        <details id="yt-key-box"><summary>YouTube search key (one-time setup)</summary>
+          <p class="hint">Searching by name needs a free YouTube Data API key from your Google account. Without one, paste a YouTube link instead.
+            Create it at <a href="https://console.cloud.google.com/apis/library/youtube.googleapis.com" target="_blank" rel="noopener">Google Cloud Console</a>:
+            enable "YouTube Data API v3", then Credentials › Create credentials › API key. The key is stored only in this browser.</p>
+          <div class="row"><input type="text" id="yt-key" placeholder="Paste API key" /><button id="yt-key-save">Save</button></div>
+        </details>
         <div id="yt-wrap"><div id="yt-player"></div></div>
       </div>
       <div class="row">

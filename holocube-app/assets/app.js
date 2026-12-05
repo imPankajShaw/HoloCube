@@ -274,36 +274,91 @@ function loadYouTubeApi() {
   }
   return ytApi;
 }
-$('yt-load').addEventListener('click', async () => {
-  const id = youtubeId($('yt-url').value);
-  if (!id) return toast('That doesn\'t look like a YouTube link');
-  await loadYouTubeApi();
-  if (yt) { ytReady = false; yt.loadVideoById(id); yt.pauseVideo(); return; }
-  yt = new YT.Player('yt-player', {
-    videoId: id,
-    playerVars: { playsinline: 1, rel: 0 },
-    events: {
-      onReady: () => { ytReady = true; fillQueryFromVideo(); },
-      onStateChange: (e) => {
-        ytReady = true;
-        if (e.data === YT.PlayerState.PLAYING) { fillQueryFromVideo(); sendLyric(true); requestAnimationFrame(tick); }
-        else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) sendLyric(true);
-      },
-      onError: (e) => toast(e.data === 101 || e.data === 150
-        ? 'This video can\'t be played outside YouTube. Try another upload, such as a lyric video.'
-        : 'YouTube could not play this video'),
-    },
-  });
+// Load: a link plays directly; words search YouTube (needs a key) and play the top result.
+const YT_KEY = 'holocube.ytkey';
+$('yt-key').value = localStorage.getItem(YT_KEY) || '';
+$('yt-key-save').addEventListener('click', () => {
+  localStorage.setItem(YT_KEY, $('yt-key').value.trim());
+  $('yt-key-box').open = false;
+  toast('Key saved on this phone');
 });
-function fillQueryFromVideo() {
-  const title = yt && yt.getVideoData ? yt.getVideoData().title : '';
-  if (title && !$('lrc-query').value) {
-    $('lrc-query').value = title.replace(/\(.*?\)|\[.*?\]|\b(?:official|video|lyrics?|full song|hd|4k)\b|\|.*$/gi, ' ').replace(/\s+/g, ' ').trim();
+$('yt-url').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('yt-load').click(); });
+$('yt-load').addEventListener('click', async () => {
+  const text = $('yt-url').value.trim();
+  if (!text) return toast('Type a song name or paste a link');
+  const id = youtubeId(text);
+  if (id) return playVideo(id, '');
+  const key = localStorage.getItem(YT_KEY);
+  if (!key) {
+    $('yt-key-box').open = true;
+    return toast('To search by name, add a YouTube key first (or paste a link)');
   }
+  $('yt-results').textContent = 'Searching YouTube…';
+  try {
+    const url = 'https://www.googleapis.com/youtube/v3/search?' + new URLSearchParams({
+      part: 'snippet', type: 'video', videoEmbeddable: 'true', maxResults: '6', q: text, key,
+    });
+    const r = await fetch(url);
+    const d = await r.json();
+    if (d.error) throw new Error(d.error.message);
+    showVideoResults(d.items || []);
+    if (d.items && d.items.length) playVideo(d.items[0].id.videoId, decodeHtml(d.items[0].snippet.title));
+  } catch (err) {
+    $('yt-results').textContent = 'YouTube search failed: ' + err.message;
+  }
+});
+function decodeHtml(t) { const e = document.createElement('textarea'); e.innerHTML = t; return e.value; }
+function showVideoResults(items) {
+  const box = $('yt-results');
+  box.textContent = '';
+  items.forEach((it) => {
+    const b = document.createElement('button');
+    b.className = 'vid';
+    b.innerHTML = '<img alt=""><span><b></b><small></small></span>';
+    b.querySelector('img').src = it.snippet.thumbnails?.default?.url || '';
+    b.querySelector('b').textContent = decodeHtml(it.snippet.title);
+    b.querySelector('small').textContent = decodeHtml(it.snippet.channelTitle);
+    b.addEventListener('click', () => playVideo(it.id.videoId, decodeHtml(it.snippet.title)));
+    box.appendChild(b);
+  });
 }
 
-// Find timed lyrics online (the board looks them up on lrclib.net)
-const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+let autoLyrics = false;
+async function playVideo(id, title) {
+  await loadYouTubeApi();
+  // Show the lyrics on the cube as soon as the song plays
+  ui.send_message('set_mode', { mode: 'lyrics', enabled: true });
+  $('lrc-query').value = '';
+  lyrics = []; lyricIndex = -1;
+  if (yt) { ytReady = false; yt.loadVideoById(id); }
+  else {
+    yt = new YT.Player('yt-player', {
+      videoId: id,
+      playerVars: { playsinline: 1, rel: 0, autoplay: 1 },
+      events: {
+        onReady: () => { ytReady = true; yt.playVideo(); },
+        onStateChange: (e) => {
+          ytReady = true;
+          if (e.data === YT.PlayerState.PLAYING) { sendLyric(true); requestAnimationFrame(tick); }
+          else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) sendLyric(true);
+        },
+        onError: (e) => toast(e.data === 101 || e.data === 150
+          ? 'This video can\'t be played outside YouTube. Pick another result.'
+          : 'YouTube could not play this video'),
+      },
+    });
+  }
+  // Wait for the video's title and length, then find and pick lyrics automatically
+  for (let i = 0; i < 40 && !(ytReady && yt.getDuration() > 0); i++) await new Promise((r) => setTimeout(r, 250));
+  if (!title && yt.getVideoData) title = yt.getVideoData().title || '';
+  $('lrc-query').value = cleanTitle(title);
+  if ($('lrc-query').value) { autoLyrics = true; $('lrc-find').click(); }
+}
+function cleanTitle(title) {
+  return title.replace(/\(.*?\)|\[.*?\]|\b(?:official|video|audio|lyrics?|lyrical|full song|title song|song|hd|4k|1080p)\b|\|.*$/gi, ' ')
+    .replace(/[-–—:]+/g, ' ').replace(/\s+/g, ' ').trim();
+}
+
 $('lrc-find').addEventListener('click', () => {
   const q = $('lrc-query').value.trim();
   if (!q) return toast('Type a song name first');
@@ -313,8 +368,21 @@ $('lrc-find').addEventListener('click', () => {
 ui.on_message('find_lyrics_response', (d) => {
   const box = $('lrc-results');
   box.textContent = '';
+  const auto = autoLyrics;
+  autoLyrics = false;
   if (d.error) { box.textContent = d.error; return; }
-  const songLen = isFinite(song.duration()) ? song.duration() : null;
+  const songLen = isFinite(song.duration()) && song.duration() > 0 ? song.duration() : null;
+  if (auto && d.results.length) {
+    // pick the version whose length is closest to the song
+    let best = d.results[0];
+    if (songLen) best = d.results.reduce((a, b) => (Math.abs(b.duration - songLen) < Math.abs(a.duration - songLen) ? b : a));
+    $('lrc-text').value = best.lrc;
+    setLyrics(best.lrc);
+    const note = document.createElement('p');
+    note.className = 'hint';
+    note.textContent = `Lyrics picked automatically: ${best.track} — ${best.artist}. Wrong ones? Tap another below.`;
+    box.appendChild(note);
+  }
   d.results.forEach((r) => {
     const b = document.createElement('button');
     const close = songLen && Math.abs(songLen - r.duration) <= 3 ? ' ✓ matches your song length' : '';
