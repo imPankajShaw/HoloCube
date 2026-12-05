@@ -1,0 +1,53 @@
+// HoloCube: centered text test (mirrored for the beam-splitter cube)
+// Wiring: SCK D13, MOSI D11, CS D10, DC D9, RES D8, VCC 3.3V, GND GND
+// Needs the U8g2 library.
+
+#include <U8g2lib.h>
+#include <SPI.h>
+
+// ---- Change your text here ----
+const char *MESSAGE = "Hello!";
+// --------------------------------
+
+// Hardware SPI (fast). If only the fallback sketch worked for you,
+// comment this line out and uncomment the software SPI line below.
+U8G2_SH1107_128X128_F_4W_HW_SPI u8g2(U8G2_MIRROR, /*cs=*/10, /*dc=*/9, /*reset=*/8);
+// U8G2_SH1107_128X128_F_4W_SW_SPI u8g2(U8G2_MIRROR, /*clock=*/13, /*data=*/11, /*cs=*/10, /*dc=*/9, /*reset=*/8);
+
+// Fonts from largest to smallest: the biggest one that fits is used.
+const uint8_t *FONTS[] = {
+  u8g2_font_logisoso32_tr,
+  u8g2_font_logisoso24_tr,
+  u8g2_font_ncenB18_tr,
+  u8g2_font_ncenB14_tr,
+  u8g2_font_ncenB10_tr,
+  u8g2_font_6x10_tr
+};
+const int FONT_COUNT = sizeof(FONTS) / sizeof(FONTS[0]);
+
+void drawCentered(const char *text) {
+  u8g2.clearBuffer();
+  for (int i = 0; i < FONT_COUNT; i++) {
+    u8g2.setFont(FONTS[i]);
+    if (u8g2.getStrWidth(text) <= 120 || i == FONT_COUNT - 1) break;
+  }
+  int w = u8g2.getStrWidth(text);
+  int ascent = u8g2.getAscent();
+  int descent = u8g2.getDescent();   // negative number
+  int x = (128 - w) / 2;
+  int y = (128 + ascent + descent) / 2;  // baseline that centres the text vertically
+  u8g2.drawStr(x, y, text);
+  u8g2.sendBuffer();
+}
+
+void setup() {
+  u8g2.begin();
+  u8g2.setContrast(255);
+  drawCentered(MESSAGE);
+}
+
+void loop() {
+  // Gentle "breathing" brightness so it looks alive in the cube.
+  for (int c = 255; c >= 40; c -= 5) { u8g2.setContrast(c); delay(20); }
+  for (int c = 40; c <= 255; c += 5) { u8g2.setContrast(c); delay(20); }
+}
