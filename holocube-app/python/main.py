@@ -16,12 +16,13 @@ import json
 import urllib.parse
 import urllib.request
 import math
+import os
 import threading
 import time
 
 from arduino.app_utils import App, Bridge
 from arduino.app_bricks.web_ui import WebUI
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence, features
 
 W = H = 128
 SAFE = 118            # visible area inside the 25 mm cube (pixels, centred)
@@ -52,16 +53,45 @@ def log(*args):
 
 # ---------------- Rendering ----------------
 _font_cache = {}
+FONT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "fonts")
+# Indian scripts: (first char, last char, font file). Latin text (English, German,
+# Spanish...) uses DejaVu, which already has ä ö ü ß ñ á é and so on.
+SCRIPTS = [
+    ("\u0900", "\u097f", "NotoSansDevanagari-Bold.ttf"),  # Hindi
+    ("\u0b80", "\u0bff", "NotoSansTamil-Bold.ttf"),       # Tamil
+    ("\u0c80", "\u0cff", "NotoSansKannada-Bold.ttf"),     # Kannada
+    ("\u0d00", "\u0d7f", "NotoSansMalayalam-Bold.ttf"),   # Malayalam
+]
+# Raqm joins letters correctly (matras, conjuncts). Without it Pillow still draws
+# the text, but some joined letters may look slightly off.
+HAS_RAQM = features.check("raqm")
 
 
-def font(size):
-    if size not in _font_cache:
+def script_font_file(text):
+    """Font file for the first Indian script found in text, or None for Latin."""
+    for ch in text or "":
+        for lo, hi, fname in SCRIPTS:
+            if lo <= ch <= hi:
+                return fname
+    return None
+
+
+def font(size, script=None):
+    key = (size, script)
+    if key not in _font_cache:
         f = None
+        if script:
+            try:
+                engine = ImageFont.Layout.RAQM if HAS_RAQM else ImageFont.Layout.BASIC
+                f = ImageFont.truetype(os.path.join(FONT_DIR, script), size, layout_engine=engine)
+            except OSError as e:
+                log("font missing:", script, e)
         for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+            if f is not None:
+                break
             try:
                 f = ImageFont.truetype(path, size)
-                break
             except OSError:
                 pass
         if f is None:
@@ -69,8 +99,8 @@ def font(size):
                 f = ImageFont.load_default(size=size)  # Pillow 10.1+
             except TypeError:
                 f = ImageFont.load_default()
-        _font_cache[size] = f
-    return _font_cache[size]
+        _font_cache[key] = f
+    return _font_cache[key]
 
 
 def blank():
@@ -98,10 +128,11 @@ def draw_text_box(d, text, box, size=0):
     bw, bh = x1 - x0, y1 - y0
     text = (text or "").strip() or " "
     sizes = [size] if size else [44, 36, 30, 26, 22, 18, 15, 12, 10]
+    script = script_font_file(text)
     for s in sizes:
-        f = font(s)
+        f = font(s, script)
         lines = wrap_lines(d, text, f, bw)
-        lh = int(s * 1.15)
+        lh = int(s * (1.45 if script else 1.15))
         total = lh * len(lines)
         widest = max(d.textlength(l, font=f) for l in lines)
         if (total <= bh and widest <= bw) or s == sizes[-1]:
@@ -125,8 +156,8 @@ def notification_image(title, message):
     d = ImageDraw.Draw(img)
     m = (W - SAFE) // 2 + 1
     d.rounded_rectangle((m, m, W - m - 1, H - m - 1), radius=8, outline=1, width=2)
-    tf = font(15)
     title = (title or "Notification").strip()
+    tf = font(15, script_font_file(title))
     while d.textlength(title, font=tf) > SAFE - 14 and len(title) > 1:
         title = title[:-1]
     d.rectangle((m, m, W - m - 1, m + 22), fill=1)
