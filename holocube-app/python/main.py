@@ -1,78 +1,168 @@
-# HoloCube display pipeline (Linux side of the Arduino UNO Q)
+# HoloCube (Linux side of the Arduino UNO Q)
 #
-# Renders pictures with Pillow and sends them to the display engine sketch
-# over the Bridge. This step-2 version runs a demo loop and prints speed
-# measurements in the App Lab console:
-#   1. centred text
-#   2. live frames (bouncing ball), measuring frames per second
-#   3. a spinning 3D wireframe cube, uploaded once and played by the board
+# - Serves the phone page (assets/) with the WebUI brick on port 7000.
+# - Renders images, animations, text, drawings, lyrics and notifications
+#   with Pillow, and sends them to the display engine sketch over the Bridge.
 #
-# Step 3 will add the phone web page on top of this.
+# What is shown, in priority order:
+#   1. a notification (for a few seconds), if Notifications is on
+#   2. the current lyric line, if Lyrics is on and the song is playing
+#   3. Image / Animation / Text / Drawing: every one that is on and has
+#      content, taking turns every "rotate" seconds
 
+import base64
+import io
 import math
+import threading
 import time
 
 from arduino.app_utils import App, Bridge
-from PIL import Image, ImageDraw, ImageFont, ImageOps
+from arduino.app_bricks.web_ui import WebUI
+from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageSequence
 
-# ---------------- Settings ----------------
 W = H = 128
 SAFE = 118            # visible area inside the 25 mm cube (pixels, centred)
-FLIP_TOP_BOTTOM = True  # matches the "mirrored + upside down" setting that read correctly
-FLIP_LEFT_RIGHT = False
-CONTRAST = 255
-# ------------------------------------------
-
-MAX_FRAMES = 30       # updated from the sketch at start-up
 PAGE_BYTES = 128
+ROTATING = ["image", "animation", "text", "drawing"]
+
+# ---------------- State (changed from the phone page) ----------------
+lock = threading.RLock()
+state = {
+    "modes": {"image": False, "animation": False, "text": True,
+              "drawing": False, "lyrics": False, "notifications": True},
+    "settings": {"brightness": 255, "flip_tb": True, "flip_lr": False,
+                 "invert": False, "dither": True, "rotate_s": 8},
+    "text": {"value": "HoloCube", "size": 0},
+    "anim_fps": 12,
+}
+content = {"image": None, "animation": [], "drawing": None}
+versions = {k: 0 for k in ROTATING + ["lyrics", "settings"]}
+lyric = {"line": "", "playing": False}
+notification = {"img": None, "until": 0.0, "id": 0}
+info = {"max_frames": 30, "live_fps": None}
 
 
 def log(*args):
     print("[HoloCube]", *args, flush=True)
 
 
-# ---------- Rendering helpers ----------
+# ---------------- Rendering ----------------
+_font_cache = {}
+
+
+def font(size):
+    if size not in _font_cache:
+        f = None
+        for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+            try:
+                f = ImageFont.truetype(path, size)
+                break
+            except OSError:
+                pass
+        if f is None:
+            try:
+                f = ImageFont.load_default(size=size)  # Pillow 10.1+
+            except TypeError:
+                f = ImageFont.load_default()
+        _font_cache[size] = f
+    return _font_cache[size]
+
 
 def blank():
     return Image.new("1", (W, H), 0)
 
 
-def font(size):
-    try:
-        return ImageFont.load_default(size=size)  # Pillow 10.1+
-    except TypeError:
-        for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
-            try:
-                return ImageFont.truetype(path, size)
-            except OSError:
-                pass
-        return ImageFont.load_default()
+def wrap_lines(draw, text, f, width):
+    lines = []
+    for para in text.split("\n"):
+        words, cur = para.split(), ""
+        for w in words:
+            test = (cur + " " + w).strip()
+            if draw.textlength(test, font=f) <= width or not cur:
+                cur = test
+            else:
+                lines.append(cur)
+                cur = w
+        lines.append(cur)
+    return lines
 
 
-def text_image(text, size=None):
-    """Text centred in the cube. With no size, the biggest size that fits is used."""
-    img = blank()
-    d = ImageDraw.Draw(img)
-    sizes = [size] if size else [40, 34, 28, 24, 20, 16, 13, 10]
+def draw_text_box(d, text, box, size=0):
+    """Wrap and centre text inside box=(x0, y0, x1, y1). size 0 = biggest that fits."""
+    x0, y0, x1, y1 = box
+    bw, bh = x1 - x0, y1 - y0
+    text = (text or "").strip() or " "
+    sizes = [size] if size else [44, 36, 30, 26, 22, 18, 15, 12, 10]
     for s in sizes:
         f = font(s)
-        l, t, r, b = d.textbbox((0, 0), text, font=f)
-        if r - l <= SAFE - 6 or s == sizes[-1]:
+        lines = wrap_lines(d, text, f, bw)
+        lh = int(s * 1.15)
+        total = lh * len(lines)
+        widest = max(d.textlength(l, font=f) for l in lines)
+        if (total <= bh and widest <= bw) or s == sizes[-1]:
             break
-    x = (W - (r - l)) // 2 - l
-    y = (H - (b - t)) // 2 - t
-    d.text((x, y), text, font=f, fill=1)
+    y = y0 + (bh - total) / 2
+    for l in lines:
+        wl = d.textlength(l, font=f)
+        d.text((x0 + (bw - wl) / 2, y), l, font=f, fill=1)
+        y += lh
+
+
+def text_image(text, size=0):
+    img = blank()
+    m = (W - SAFE) // 2 + 2
+    draw_text_box(ImageDraw.Draw(img), text, (m, m, W - m, H - m), size)
     return img
 
 
+def notification_image(title, message):
+    img = blank()
+    d = ImageDraw.Draw(img)
+    m = (W - SAFE) // 2 + 1
+    d.rounded_rectangle((m, m, W - m - 1, H - m - 1), radius=8, outline=1, width=2)
+    tf = font(15)
+    title = (title or "Notification").strip()
+    while d.textlength(title, font=tf) > SAFE - 14 and len(title) > 1:
+        title = title[:-1]
+    d.rectangle((m, m, W - m - 1, m + 22), fill=1)
+    d.text(((W - d.textlength(title, font=tf)) / 2, m + 3), title, font=tf, fill=0)
+    draw_text_box(d, message or "", (m + 6, m + 26, W - m - 6, H - m - 6))
+    return img
+
+
+def picture_image(pic, dither=None):
+    """Fit any picture into the visible area and convert to black and white."""
+    if dither is None:
+        dither = state["settings"]["dither"]
+    pic = ImageOps.exif_transpose(pic)
+    if pic.mode in ("RGBA", "LA", "P"):
+        pic = pic.convert("RGBA")
+        bg = Image.new("RGBA", pic.size, (0, 0, 0, 255))
+        pic = Image.alpha_composite(bg, pic)
+    g = pic.convert("L")
+    g = ImageOps.contain(g, (SAFE, SAFE), Image.LANCZOS)
+    g = ImageOps.autocontrast(g)
+    bw = g.convert("1") if dither else g.point(lambda v: 255 if v >= 128 else 0, "1")
+    img = blank()
+    img.paste(bw, ((W - bw.width) // 2, (H - bw.height) // 2))
+    return img
+
+
+def decode_data_url(data_url):
+    b64 = data_url.split(",", 1)[1] if "," in data_url else data_url
+    return Image.open(io.BytesIO(base64.b64decode(b64)))
+
+
 def to_pages(img):
-    """Convert a 128x128 image to the display's memory layout: 16 pages x 128 bytes,
-    each byte = 8 vertical pixels, lowest bit at the top."""
-    img = img.convert("1").resize((W, H))
-    if FLIP_TOP_BOTTOM:
+    """128x128 image -> display memory layout: 16 pages x 128 bytes, LSB on top."""
+    s = state["settings"]
+    img = img.convert("1")
+    if s["invert"]:
+        img = ImageOps.invert(img.convert("L")).convert("1")
+    if s["flip_tb"]:
         img = ImageOps.flip(img)
-    if FLIP_LEFT_RIGHT:
+    if s["flip_lr"]:
         img = ImageOps.mirror(img)
     px = img.load()
     pages = []
@@ -89,103 +179,259 @@ def to_pages(img):
     return pages
 
 
-# ---------- Talking to the sketch ----------
+# ---------------- Bridge (only called from the display loop) ----------------
 
 def upload(slot, img):
     for page, data in enumerate(to_pages(img)):
         Bridge.call("hc_page", slot, page, data)
 
 
-def show(img, slot=0):
-    upload(slot, img)
-    Bridge.call("hc_show", slot)
+def show(img):
+    upload(0, img)
+    Bridge.call("hc_show", 0)
 
 
-def play(first, count, fps, loops=0):
-    Bridge.call("hc_play", first, count, fps, loops)
+# ---------------- Phone page messages ----------------
+ui = WebUI()
 
 
-# ---------- Demo content ----------
-
-def bouncing_ball_frames(n):
-    x, y, vx, vy, r = 40.0, 30.0, 5.0, 3.5, 9
-    lo, hi = (W - SAFE) // 2, (W + SAFE) // 2
-    for _ in range(n):
-        img = blank()
-        d = ImageDraw.Draw(img)
-        d.rectangle((lo, lo, hi - 1, hi - 1), outline=1)
-        d.ellipse((x - r, y - r, x + r, y + r), fill=1)
-        yield img
-        x += vx
-        y += vy
-        if x - r < lo or x + r > hi:
-            vx = -vx
-        if y - r < lo or y + r > hi:
-            vy = -vy
+def public_state():
+    with lock:
+        return {
+            "modes": dict(state["modes"]),
+            "settings": dict(state["settings"]),
+            "text": dict(state["text"]),
+            "anim_fps": state["anim_fps"],
+            "has": {"image": content["image"] is not None,
+                    "animation": len(content["animation"]) > 0,
+                    "drawing": content["drawing"] is not None},
+            "anim_frames": len(content["animation"]),
+            "max_frames": info["max_frames"],
+            "live_fps": info["live_fps"],
+        }
 
 
-def wire_cube_frame(angle):
-    pts = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1),
-           (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
-    edges = [(0, 1), (1, 2), (2, 3), (3, 0), (4, 5), (5, 6), (6, 7), (7, 4),
-             (0, 4), (1, 5), (2, 6), (3, 7)]
-    ca, sa = math.cos(angle), math.sin(angle)
-    cb, sb = math.cos(angle * 0.6), math.sin(angle * 0.6)
-    proj = []
-    for x, y, z in pts:
-        x, z = x * ca - z * sa, x * sa + z * ca      # spin around vertical axis
-        y, z = y * cb - z * sb, y * sb + z * cb      # tilt
-        k = 34 / (z + 4) * 4 / 1.6
-        proj.append((W / 2 + x * k, H / 2 + y * k))
-    img = blank()
-    d = ImageDraw.Draw(img)
-    for a, b in edges:
-        d.line((proj[a], proj[b]), fill=1, width=2)
-    return img
+def broadcast():
+    ui.send_message("state", public_state())
 
 
-# ---------- Main ----------
+def toast(msg):
+    ui.send_message("toast", {"msg": msg})
+
+
+def on_get_state(sid, data):
+    return public_state()
+
+
+def on_set_mode(sid, data):
+    with lock:
+        mode = data.get("mode")
+        if mode in state["modes"]:
+            state["modes"][mode] = bool(data.get("enabled"))
+            log(f"mode {mode}: {'on' if state['modes'][mode] else 'off'}")
+    broadcast()
+
+
+def on_set_settings(sid, data):
+    with lock:
+        for k, v in (data or {}).items():
+            if k in state["settings"]:
+                state["settings"][k] = type(state["settings"][k])(v)
+        versions["settings"] += 1
+    broadcast()
+
+
+def on_set_text(sid, data):
+    with lock:
+        state["text"]["value"] = str(data.get("text", ""))[:300]
+        state["text"]["size"] = int(data.get("size", 0) or 0)
+        state["modes"]["text"] = True
+        versions["text"] += 1
+    broadcast()
+
+
+def on_set_image(sid, data):
+    try:
+        pic = decode_data_url(data["data"])
+        pic.load()
+    except Exception as e:
+        toast(f"Could not read that image: {e}")
+        return
+    with lock:
+        content["image"] = pic
+        state["modes"]["image"] = True
+        versions["image"] += 1
+    toast("Image received")
+    broadcast()
+
+
+def on_set_animation(sid, data):
+    """Either {frames:[dataURL...], fps} from a video, or {gif: dataURL}."""
+    limit = info["max_frames"] - 1
+    frames, fps = [], int(data.get("fps") or 12)
+    try:
+        if data.get("gif"):
+            gif = decode_data_url(data["gif"])
+            raw = [f.copy() for f in ImageSequence.Iterator(gif)]
+            durations = [f.info.get("duration", 80) or 80 for f in ImageSequence.Iterator(gif)]
+            step = max(1, math.ceil(len(raw) / limit))
+            frames = raw[::step][:limit]
+            avg = sum(durations) / len(durations)
+            fps = max(1, min(30, round(1000 / (avg * step))))
+        else:
+            frames = [decode_data_url(u) for u in data.get("frames", [])][:limit]
+            for f in frames:
+                f.load()
+    except Exception as e:
+        toast(f"Could not read that animation: {e}")
+        return
+    if not frames:
+        toast("No frames received")
+        return
+    with lock:
+        content["animation"] = frames
+        state["anim_fps"] = fps
+        state["modes"]["animation"] = True
+        versions["animation"] += 1
+    toast(f"Animation received: {len(frames)} frames at {fps} fps")
+    broadcast()
+
+
+def on_set_anim_fps(sid, data):
+    with lock:
+        state["anim_fps"] = max(1, min(30, int(data.get("fps", 12))))
+        versions["animation"] += 1
+    broadcast()
+
+
+def on_set_drawing(sid, data):
+    try:
+        pic = decode_data_url(data["data"])
+        pic.load()
+    except Exception:
+        return
+    with lock:
+        content["drawing"] = pic
+        if not state["modes"]["drawing"]:
+            state["modes"]["drawing"] = True
+            broadcast()
+        versions["drawing"] += 1
+
+
+def on_lyrics(sid, data):
+    with lock:
+        lyric["line"] = str(data.get("line", ""))[:200]
+        lyric["playing"] = bool(data.get("playing"))
+        versions["lyrics"] += 1
+
+
+def on_notify(sid, data):
+    with lock:
+        if not state["modes"]["notifications"]:
+            toast("Notifications are switched off")
+            return
+        notification["img"] = notification_image(data.get("title"), data.get("message"))
+        notification["until"] = time.time() + max(2, min(60, int(data.get("seconds", 6))))
+        notification["id"] += 1
+    toast("Notification sent")
+
+
+ui.on_message("get_state", on_get_state)
+ui.on_message("set_mode", on_set_mode)
+ui.on_message("set_settings", on_set_settings)
+ui.on_message("set_text", on_set_text)
+ui.on_message("set_image", on_set_image)
+ui.on_message("set_animation", on_set_animation)
+ui.on_message("set_anim_fps", on_set_anim_fps)
+ui.on_message("set_drawing", on_set_drawing)
+ui.on_message("lyrics", on_lyrics)
+ui.on_message("notify", on_notify)
+
+
+# ---------------- Display loop ----------------
+shown = {"key": None, "anim_key": None, "brightness": None}
+rotation = {"index": 0, "since": time.time()}
+
+
+def choose():
+    """Decide what should be on screen now. Returns (key, kind)."""
+    now = time.time()
+    s = state
+    sv = versions["settings"]
+    if s["modes"]["notifications"] and notification["img"] is not None and now < notification["until"]:
+        return ("notification", notification["id"], sv), "notification"
+    if s["modes"]["lyrics"] and lyric["playing"]:
+        return ("lyrics", versions["lyrics"], sv), "lyrics"
+    available = [m for m in ROTATING if s["modes"][m] and (
+        (m == "text") or (m == "image" and content["image"] is not None) or
+        (m == "animation" and content["animation"]) or
+        (m == "drawing" and content["drawing"] is not None))]
+    if not available:
+        return ("blank", sv), "blank"
+    if now - rotation["since"] >= s["settings"]["rotate_s"] and len(available) > 1:
+        rotation["index"] += 1
+        rotation["since"] = now
+    m = available[rotation["index"] % len(available)]
+    return (m, versions[m], sv), m
+
 
 def setup():
-    global MAX_FRAMES
-    for attempt in range(20):
+    for _ in range(30):
         try:
-            MAX_FRAMES = int(Bridge.call("hc_ping"))
+            info["max_frames"] = int(Bridge.call("hc_ping"))
             break
-        except Exception as e:  # sketch may still be starting
+        except Exception as e:
             log("waiting for sketch...", e)
             time.sleep(1)
-    log("sketch ready, animation slots:", MAX_FRAMES)
-    Bridge.call("hc_contrast", CONTRAST)
+    log("sketch ready, animation slots:", info["max_frames"])
+    # quick speed test, shown in the page's settings
+    t0 = time.time()
+    for _ in range(5):
+        show(text_image("HoloCube"))
+    info["live_fps"] = round(5 / (time.time() - t0), 1)
+    log(f"live speed: {info['live_fps']} frames per second")
+    log("open the phone page at http://<board-ip>:7000")
 
 
 def loop():
-    # 1. Centred text
-    t0 = time.time()
-    show(text_image("HoloCube"))
-    log(f"text frame sent in {(time.time() - t0) * 1000:.0f} ms")
-    time.sleep(3)
-
-    # 2. Live frames: measure frames per second over the Bridge
-    n = 30
-    t0 = time.time()
-    for img in bouncing_ball_frames(n):
-        show(img)
-    fps = n / (time.time() - t0)
-    log(f"live streaming speed: {fps:.1f} frames per second")
-    show(text_image(f"{fps:.1f} fps"))
-    time.sleep(3)
-
-    # 3. Spinning cube: upload once, then the board plays it by itself
-    count = min(30, MAX_FRAMES - 1)
-    show(text_image("loading", 20))
-    t0 = time.time()
-    for i in range(count):
-        upload(1 + i, wire_cube_frame(2 * math.pi * i / count))
-    log(f"uploaded {count} animation frames in {time.time() - t0:.1f} s")
-    play(1, count, fps=25)
-    time.sleep(10)
-    Bridge.call("hc_stop")
+    with lock:
+        key, kind = choose()
+        b = state["settings"]["brightness"]
+        snapshot = None
+        if key != shown["key"]:
+            if kind == "notification":
+                snapshot = notification["img"]
+            elif kind == "lyrics":
+                snapshot = text_image(lyric["line"] or "♪")
+            elif kind == "text":
+                snapshot = text_image(state["text"]["value"], state["text"]["size"])
+            elif kind == "image":
+                snapshot = picture_image(content["image"])
+            elif kind == "drawing":
+                snapshot = picture_image(content["drawing"], dither=False)
+            elif kind == "animation":
+                frames = [picture_image(f) for f in content["animation"]]
+                fps = state["anim_fps"]
+            else:
+                snapshot = blank()
+    try:
+        if b != shown["brightness"]:
+            Bridge.call("hc_contrast", b)
+            shown["brightness"] = b
+        if key != shown["key"]:
+            if kind == "animation":
+                if shown["anim_key"] != key:
+                    for i, f in enumerate(frames):
+                        upload(1 + i, f)
+                    shown["anim_key"] = key
+                Bridge.call("hc_play", 1, len(frames), fps, 0)
+            else:
+                show(snapshot)
+            shown["key"] = key
+    except Exception as e:
+        log("display error:", e)
+        time.sleep(1)
+    time.sleep(0.05)
 
 
 setup()

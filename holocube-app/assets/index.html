@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>HoloCube</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <h1>HoloCube</h1>
+    <span id="conn" class="pill off">connecting…</span>
+  </header>
+
+  <main>
+    <!-- Text -->
+    <section class="card" data-mode="text">
+      <div class="head"><h2>Text</h2><label class="switch"><input type="checkbox" data-toggle="text"><span></span></label></div>
+      <textarea id="text-value" rows="2" placeholder="Type something…"></textarea>
+      <div class="row">
+        <select id="text-size">
+          <option value="0">Auto size</option>
+          <option value="12">Small</option><option value="18">Medium</option>
+          <option value="26">Large</option><option value="36">Huge</option>
+        </select>
+        <button id="text-send">Show</button>
+      </div>
+    </section>
+
+    <!-- Image -->
+    <section class="card" data-mode="image">
+      <div class="head"><h2>Image</h2><label class="switch"><input type="checkbox" data-toggle="image"><span></span></label></div>
+      <input type="file" id="image-file" accept="image/*" />
+      <p class="hint">Photos work best with a black background. Animated GIFs go in Animation.</p>
+    </section>
+
+    <!-- Animation / video -->
+    <section class="card" data-mode="animation">
+      <div class="head"><h2>Animation / video</h2><label class="switch"><input type="checkbox" data-toggle="animation"><span></span></label></div>
+      <input type="file" id="anim-file" accept="video/*,image/gif" />
+      <div class="row">
+        <label>Speed <input type="range" id="anim-fps" min="1" max="30" value="12"></label>
+        <span id="anim-fps-val">12 fps</span>
+      </div>
+      <p class="hint" id="anim-hint">Short clips work best: up to <b id="anim-max">29</b> frames are stored on the board.</p>
+      <progress id="anim-progress" max="1" value="0" hidden></progress>
+    </section>
+
+    <!-- Drawing -->
+    <section class="card" data-mode="drawing">
+      <div class="head"><h2>Drawing</h2><label class="switch"><input type="checkbox" data-toggle="drawing"><span></span></label></div>
+      <canvas id="pad" width="118" height="118"></canvas>
+      <div class="row">
+        <button id="pen" class="sel">Pen</button>
+        <button id="eraser">Eraser</button>
+        <select id="pen-size"><option value="2">Thin</option><option value="4" selected>Medium</option><option value="8">Thick</option></select>
+        <button id="pad-clear">Clear</button>
+      </div>
+    </section>
+
+    <!-- Lyrics -->
+    <section class="card" data-mode="lyrics">
+      <div class="head"><h2>Song lyrics</h2><label class="switch"><input type="checkbox" data-toggle="lyrics"><span></span></label></div>
+      <label class="file">Song <input type="file" id="song-file" accept="audio/*" /></label>
+      <label class="file">Lyrics (.lrc) <input type="file" id="lrc-file" accept=".lrc,.txt,text/plain" /></label>
+      <details><summary>…or paste timed lyrics</summary>
+        <textarea id="lrc-text" rows="5" placeholder="[00:12.30] First line&#10;[00:15.80] Second line"></textarea>
+      </details>
+      <audio id="player" controls></audio>
+      <div class="row">
+        <label>Timing <input type="range" id="lrc-offset" min="-3" max="3" step="0.1" value="0"></label>
+        <span id="lrc-offset-val">0.0 s</span>
+      </div>
+      <p class="now" id="lrc-now">—</p>
+      <p class="hint">Keep this page open while the song plays.</p>
+    </section>
+
+    <!-- Notifications -->
+    <section class="card" data-mode="notifications">
+      <div class="head"><h2>Notifications</h2><label class="switch"><input type="checkbox" data-toggle="notifications"><span></span></label></div>
+      <input type="text" id="n-title" placeholder="Title (e.g. Message)" />
+      <input type="text" id="n-message" placeholder="Message" />
+      <div class="row">
+        <select id="n-seconds"><option value="4">4 s</option><option value="6" selected>6 s</option><option value="10">10 s</option><option value="20">20 s</option></select>
+        <button id="n-send">Send</button>
+      </div>
+    </section>
+
+    <!-- Settings -->
+    <section class="card">
+      <div class="head"><h2>Settings</h2></div>
+      <div class="row"><label>Brightness <input type="range" id="s-brightness" min="0" max="255" value="255"></label></div>
+      <div class="row"><label>Switch every <input type="number" id="s-rotate" min="2" max="120" value="8"> s</label></div>
+      <div class="row toggles">
+        <label><input type="checkbox" id="s-flip_tb"> Flip top/bottom</label>
+        <label><input type="checkbox" id="s-flip_lr"> Flip left/right</label>
+        <label><input type="checkbox" id="s-invert"> Invert</label>
+        <label><input type="checkbox" id="s-dither"> Photo shading (dither)</label>
+      </div>
+      <p class="hint" id="s-info"></p>
+    </section>
+  </main>
+
+  <div id="toast" hidden></div>
+
+  <script src="libs/socket.io.min.js"></script>
+  <script src="libs/arduino.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

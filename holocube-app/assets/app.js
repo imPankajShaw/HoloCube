@@ -1,0 +1,276 @@
+// HoloCube phone page
+const $ = (id) => document.getElementById(id);
+const ui = new WebUI();
+let state = null;
+let maxFrames = 29;
+
+// ---------- connection + state ----------
+ui.on_connect(() => {
+  $('conn').textContent = 'connected';
+  $('conn').className = 'pill on';
+  ui.send_message('get_state');
+});
+ui.on_disconnect(() => {
+  $('conn').textContent = 'offline';
+  $('conn').className = 'pill off';
+});
+ui.on_message('get_state_response', applyState);
+ui.on_message('state', applyState);
+ui.on_message('toast', (d) => toast(d.msg));
+ui.on_message('error', (d) => toast(String(d)));
+
+function applyState(s) {
+  state = s;
+  for (const [mode, on] of Object.entries(s.modes)) {
+    const cb = document.querySelector(`[data-toggle="${mode}"]`);
+    if (cb) cb.checked = on;
+    const card = document.querySelector(`.card[data-mode="${mode}"]`);
+    if (card) card.classList.toggle('on', on);
+  }
+  const st = s.settings;
+  $('s-brightness').value = st.brightness;
+  $('s-rotate').value = st.rotate_s;
+  for (const k of ['flip_tb', 'flip_lr', 'invert', 'dither']) $('s-' + k).checked = st[k];
+  if (document.activeElement !== $('text-value')) $('text-value').value = s.text.value;
+  $('text-size').value = String(s.text.size);
+  $('anim-fps').value = s.anim_fps;
+  $('anim-fps-val').textContent = s.anim_fps + ' fps';
+  maxFrames = Math.max(1, (s.max_frames || 30) - 1);
+  $('anim-max').textContent = maxFrames;
+  $('s-info').textContent = `Live speed: ${s.live_fps ?? '?'} frames/s · animation memory: ${maxFrames} frames` +
+    (s.anim_frames ? ` · current animation: ${s.anim_frames} frames` : '');
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => (t.hidden = true), 2500);
+}
+
+// ---------- mode toggles ----------
+document.querySelectorAll('[data-toggle]').forEach((cb) =>
+  cb.addEventListener('change', () => ui.send_message('set_mode', { mode: cb.dataset.toggle, enabled: cb.checked }))
+);
+
+// ---------- text ----------
+$('text-send').addEventListener('click', () =>
+  ui.send_message('set_text', { text: $('text-value').value, size: Number($('text-size').value) })
+);
+
+// ---------- helpers ----------
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = reject;
+    img.src = URL.createObjectURL(file);
+  });
+}
+function readDataURL(file) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result);
+    r.onerror = reject;
+    r.readAsDataURL(file);
+  });
+}
+// Draw a source into a square canvas, cropped to fill ("cover") or fitted ("contain").
+function toSquare(src, sw, sh, size, mode = 'contain') {
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const g = c.getContext('2d');
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, size, size);
+  const scale = mode === 'cover' ? Math.max(size / sw, size / sh) : Math.min(size / sw, size / sh);
+  const w = sw * scale, h = sh * scale;
+  g.drawImage(src, (size - w) / 2, (size - h) / 2, w, h);
+  return c;
+}
+
+// ---------- image ----------
+$('image-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.type === 'image/gif') toast('Tip: put animated GIFs in Animation to see them move');
+  try {
+    const img = await loadImage(file);
+    const c = toSquare(img, img.naturalWidth, img.naturalHeight, 256);
+    ui.send_message('set_image', { data: c.toDataURL('image/jpeg', 0.9) });
+    toast('Sending image…');
+  } catch {
+    toast('Could not open that image');
+  }
+});
+
+// ---------- animation / video ----------
+$('anim-fps').addEventListener('input', () => ($('anim-fps-val').textContent = $('anim-fps').value + ' fps'));
+$('anim-fps').addEventListener('change', () => ui.send_message('set_anim_fps', { fps: Number($('anim-fps').value) }));
+
+$('anim-file').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  if (file.type === 'image/gif') {
+    toast('Sending GIF…');
+    ui.send_message('set_animation', { gif: await readDataURL(file) });
+    return;
+  }
+  try {
+    const frames = await videoFrames(file, Number($('anim-fps').value), maxFrames);
+    toast(`Sending ${frames.length} frames…`);
+    ui.send_message('set_animation', { frames, fps: Number($('anim-fps').value) });
+  } catch (err) {
+    toast('Could not read that video: ' + err);
+  }
+});
+
+async function videoFrames(file, fps, limit) {
+  const v = document.createElement('video');
+  v.muted = true;
+  v.playsInline = true;
+  v.preload = 'auto';
+  v.src = URL.createObjectURL(file);
+  await new Promise((res, rej) => { v.onloadeddata = res; v.onerror = () => rej('unsupported format'); v.load(); });
+  const length = Math.min(v.duration || 1, limit / fps);
+  const count = Math.max(1, Math.min(limit, Math.floor(length * fps)));
+  const prog = $('anim-progress');
+  prog.hidden = false;
+  prog.max = count;
+  const frames = [];
+  for (let i = 0; i < count; i++) {
+    v.currentTime = i / fps;
+    await new Promise((res) => (v.onseeked = res));
+    frames.push(toSquare(v, v.videoWidth, v.videoHeight, 118, 'cover').toDataURL('image/jpeg', 0.85));
+    prog.value = i + 1;
+  }
+  prog.hidden = true;
+  URL.revokeObjectURL(v.src);
+  return frames;
+}
+
+// ---------- drawing ----------
+const pad = $('pad');
+const pg = pad.getContext('2d');
+pg.fillStyle = '#000';
+pg.fillRect(0, 0, pad.width, pad.height);
+pg.lineCap = pg.lineJoin = 'round';
+let drawing = false, last = null, erasing = false, lastSend = 0, sendTimer = null;
+
+function padPoint(e) {
+  const r = pad.getBoundingClientRect();
+  return { x: ((e.clientX - r.left) / r.width) * pad.width, y: ((e.clientY - r.top) / r.height) * pad.height };
+}
+function sendPad() {
+  clearTimeout(sendTimer);
+  lastSend = Date.now();
+  ui.send_message('set_drawing', { data: pad.toDataURL('image/png') });
+}
+function sendPadSoon() {
+  if (Date.now() - lastSend > 400) sendPad();
+  else { clearTimeout(sendTimer); sendTimer = setTimeout(sendPad, 400); }
+}
+pad.addEventListener('pointerdown', (e) => {
+  drawing = true;
+  last = padPoint(e);
+  pad.setPointerCapture(e.pointerId);
+  pg.fillStyle = erasing ? '#000' : '#fff';
+  pg.beginPath();
+  pg.arc(last.x, last.y, Number($('pen-size').value) / 2, 0, Math.PI * 2);
+  pg.fill();
+});
+pad.addEventListener('pointermove', (e) => {
+  if (!drawing) return;
+  const p = padPoint(e);
+  pg.strokeStyle = erasing ? '#000' : '#fff';
+  pg.lineWidth = Number($('pen-size').value);
+  pg.beginPath();
+  pg.moveTo(last.x, last.y);
+  pg.lineTo(p.x, p.y);
+  pg.stroke();
+  last = p;
+  sendPadSoon();
+});
+const endStroke = () => { if (drawing) { drawing = false; sendPad(); } };
+pad.addEventListener('pointerup', endStroke);
+pad.addEventListener('pointercancel', endStroke);
+$('pen').addEventListener('click', () => { erasing = false; $('pen').classList.add('sel'); $('eraser').classList.remove('sel'); });
+$('eraser').addEventListener('click', () => { erasing = true; $('eraser').classList.add('sel'); $('pen').classList.remove('sel'); });
+$('pad-clear').addEventListener('click', () => { pg.fillStyle = '#000'; pg.fillRect(0, 0, pad.width, pad.height); sendPad(); });
+
+// ---------- lyrics ----------
+const player = $('player');
+let lyrics = [];     // [{t: seconds, line}]
+let lyricIndex = -1;
+
+function parseLRC(text) {
+  const out = [];
+  for (const raw of text.split(/\r?\n/)) {
+    const stamps = [...raw.matchAll(/\[(\d+):(\d+(?:[.:]\d+)?)\]/g)];
+    if (!stamps.length) continue;
+    const line = raw.replace(/\[[^\]]*\]/g, '').trim();
+    for (const m of stamps) out.push({ t: Number(m[1]) * 60 + Number(m[2].replace(':', '.')), line });
+  }
+  return out.sort((a, b) => a.t - b.t);
+}
+function setLyrics(text) {
+  lyrics = parseLRC(text);
+  lyricIndex = -1;
+  toast(lyrics.length ? `Loaded ${lyrics.length} lyric lines` : 'No timed lines found (need [mm:ss.xx] stamps)');
+}
+$('song-file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (f) player.src = URL.createObjectURL(f);
+});
+$('lrc-file').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  if (f) setLyrics(await f.text());
+});
+$('lrc-text').addEventListener('change', () => setLyrics($('lrc-text').value));
+$('lrc-offset').addEventListener('input', () => ($('lrc-offset-val').textContent = Number($('lrc-offset').value).toFixed(1) + ' s'));
+
+function currentLyric() {
+  const t = player.currentTime + Number($('lrc-offset').value);
+  let i = -1;
+  for (let k = 0; k < lyrics.length && lyrics[k].t <= t; k++) i = k;
+  return i;
+}
+function sendLyric(force) {
+  const i = currentLyric();
+  if (i === lyricIndex && !force) return;
+  lyricIndex = i;
+  const line = i >= 0 ? lyrics[i].line : '';
+  $('lrc-now').textContent = line || '♪';
+  ui.send_message('lyrics', { line: line || '♪', playing: !player.paused && !player.ended });
+}
+function tick() {
+  if (!player.paused) {
+    sendLyric(false);
+    requestAnimationFrame(tick);
+  }
+}
+player.addEventListener('play', () => { sendLyric(true); requestAnimationFrame(tick); });
+player.addEventListener('pause', () => sendLyric(true));
+player.addEventListener('ended', () => sendLyric(true));
+player.addEventListener('seeked', () => sendLyric(true));
+
+// ---------- notifications ----------
+$('n-send').addEventListener('click', () =>
+  ui.send_message('notify', { title: $('n-title').value, message: $('n-message').value, seconds: Number($('n-seconds').value) })
+);
+
+// ---------- settings ----------
+function sendSettings() {
+  ui.send_message('set_settings', {
+    brightness: Number($('s-brightness').value),
+    rotate_s: Math.max(2, Number($('s-rotate').value) || 8),
+    flip_tb: $('s-flip_tb').checked,
+    flip_lr: $('s-flip_lr').checked,
+    invert: $('s-invert').checked,
+    dither: $('s-dither').checked,
+  });
+}
+['s-brightness', 's-rotate', 's-flip_tb', 's-flip_lr', 's-invert', 's-dither'].forEach((id) =>
+  $(id).addEventListener('change', sendSettings)
+);

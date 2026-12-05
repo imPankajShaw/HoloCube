@@ -1,3 +1,6 @@
 name: HoloCube
 icon: 🧊
-description: Floating images, animation and text in a beam-splitter cube (SH1107 128x128 OLED).
+description: Floating images, animation, text, drawings, synced lyrics and notifications in a beam-splitter cube, controlled from your phone.
+
+bricks:
+  - arduino:web_ui
