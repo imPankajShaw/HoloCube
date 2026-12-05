@@ -18,7 +18,7 @@ import time
 
 from arduino.app_utils import App, Bridge
 from arduino.app_bricks.web_ui import WebUI
-from PIL import Image, ImageDraw, ImageFont, ImageOps, ImageSequence
+from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence
 
 W = H = 128
 SAFE = 118            # visible area inside the 25 mm cube (pixels, centred)
@@ -31,7 +31,8 @@ state = {
     "modes": {"image": False, "animation": False, "text": True,
               "drawing": False, "lyrics": False, "notifications": True},
     "settings": {"brightness": 255, "flip_tb": True, "flip_lr": False,
-                 "invert": False, "dither": True, "rotate_s": 8},
+                 "invert": False, "style": "solid", "threshold": 0,
+                 "rotate_s": 8},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
 }
@@ -131,10 +132,37 @@ def notification_image(title, message):
     return img
 
 
-def picture_image(pic, dither=None):
-    """Fit any picture into the visible area and convert to black and white."""
-    if dither is None:
-        dither = state["settings"]["dither"]
+def otsu(gray):
+    """Best black/white cut-off for this picture (Otsu's method)."""
+    hist = gray.histogram()
+    total = sum(hist)
+    sum_all = sum(i * h for i, h in enumerate(hist))
+    sum_b = w_b = 0
+    best, best_t = -1.0, 128
+    for t in range(256):
+        w_b += hist[t]
+        if w_b == 0:
+            continue
+        w_f = total - w_b
+        if w_f == 0:
+            break
+        sum_b += t * hist[t]
+        m_b, m_f = sum_b / w_b, (sum_all - sum_b) / w_f
+        between = w_b * w_f * (m_b - m_f) ** 2
+        if between > best:
+            best, best_t = between, t
+    return best_t
+
+
+def picture_image(pic, style=None):
+    """Fit any picture into the visible area and convert to black and white.
+
+    style "solid":   clean black/white shapes, no dots (best for most pictures)
+    style "outline": only the edges, like a line drawing (very holographic)
+    style "shading": fakes grey with dot patterns (photos with soft detail)
+    """
+    st = state["settings"]
+    style = style or st["style"]
     pic = ImageOps.exif_transpose(pic)
     if pic.mode in ("RGBA", "LA", "P"):
         pic = pic.convert("RGBA")
@@ -142,8 +170,20 @@ def picture_image(pic, dither=None):
         pic = Image.alpha_composite(bg, pic)
     g = pic.convert("L")
     g = ImageOps.contain(g, (SAFE, SAFE), Image.LANCZOS)
-    g = ImageOps.autocontrast(g)
-    bw = g.convert("1") if dither else g.point(lambda v: 255 if v >= 128 else 0, "1")
+    g = ImageOps.autocontrast(g, cutoff=2)
+    if style == "shading":
+        # crush the darkest tones to pure black so the background has no dots
+        g = g.point(lambda v: 0 if v < 70 else v)
+        bw = g.convert("1")
+    elif style == "outline":
+        g = g.filter(ImageFilter.MedianFilter(3)).filter(ImageFilter.GaussianBlur(0.6))
+        edges = g.filter(ImageFilter.FIND_EDGES)
+        thr = st["threshold"] or max(30, otsu(edges))
+        bw = edges.point(lambda v: 255 if v >= thr else 0, "1")
+    else:
+        g = g.filter(ImageFilter.MedianFilter(3))
+        thr = st["threshold"] or otsu(g)
+        bw = g.point(lambda v: 255 if v >= thr else 0, "1")
     img = blank()
     img.paste(bw, ((W - bw.width) // 2, (H - bw.height) // 2))
     return img
@@ -408,7 +448,7 @@ def loop():
             elif kind == "image":
                 snapshot = picture_image(content["image"])
             elif kind == "drawing":
-                snapshot = picture_image(content["drawing"], dither=False)
+                snapshot = picture_image(content["drawing"], style="solid")
             elif kind == "animation":
                 frames = [picture_image(f) for f in content["animation"]]
                 fps = state["anim_fps"]

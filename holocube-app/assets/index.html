@@ -32,7 +32,7 @@
     <section class="card" data-mode="image">
       <div class="head"><h2>Image</h2><label class="switch"><input type="checkbox" data-toggle="image"><span></span></label></div>
       <input type="file" id="image-file" accept="image/*" />
-      <p class="hint">Photos work best with a black background. Animated GIFs go in Animation.</p>
+      <p class="hint">Pictures with a dark background and a bright subject look best. Change "Picture style" in Settings. Animated GIFs go in Animation.</p>
     </section>
 
     <!-- Animation / video -->
@@ -96,8 +96,15 @@
         <label><input type="checkbox" id="s-flip_tb"> Flip top/bottom</label>
         <label><input type="checkbox" id="s-flip_lr"> Flip left/right</label>
         <label><input type="checkbox" id="s-invert"> Invert</label>
-        <label><input type="checkbox" id="s-dither"> Photo shading (dither)</label>
       </div>
+      <div class="row"><label>Picture style
+        <select id="s-style">
+          <option value="solid">Solid (clean, no dots)</option>
+          <option value="outline">Outline (line drawing)</option>
+          <option value="shading">Shading (dots for grey)</option>
+        </select></label></div>
+      <div class="row"><label>Black/white cut-off <input type="range" id="s-threshold" min="0" max="250" step="5" value="0"></label>
+        <span id="s-threshold-val">auto</span></div>
       <p class="hint" id="s-info"></p>
     </section>
   </main>

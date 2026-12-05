@@ -14,7 +14,7 @@ Arduino UNO Q + 1.5" SH1107 128x128 SPI OLED + 25 mm beam-splitter cube.
 
 ## Modes
 - **Text**: auto-sized and wrapped to fit the cube.
-- **Image**: any photo or picture; dithered to black and white (turn off "Photo shading" for hard edges).
+- **Image**: any photo or picture, converted with the "Picture style" setting: Solid (default, no dots), Outline, or Shading.
 - **Animation / video**: animated GIFs, or short videos (the phone grabs up to 29 frames). The board plays them at full speed.
 - **Drawing**: draw on the phone, it appears live.
 - **Song lyrics**: pick a song on the phone and a timed `.lrc` lyrics file (or paste one). The song plays on the phone and

@@ -30,7 +30,10 @@ function applyState(s) {
   const st = s.settings;
   $('s-brightness').value = st.brightness;
   $('s-rotate').value = st.rotate_s;
-  for (const k of ['flip_tb', 'flip_lr', 'invert', 'dither']) $('s-' + k).checked = st[k];
+  for (const k of ['flip_tb', 'flip_lr', 'invert']) $('s-' + k).checked = st[k];
+  $('s-style').value = st.style;
+  $('s-threshold').value = st.threshold;
+  $('s-threshold-val').textContent = st.threshold ? st.threshold : 'auto';
   if (document.activeElement !== $('text-value')) $('text-value').value = s.text.value;
   $('text-size').value = String(s.text.size);
   $('anim-fps').value = s.anim_fps;
@@ -268,9 +271,12 @@ function sendSettings() {
     flip_tb: $('s-flip_tb').checked,
     flip_lr: $('s-flip_lr').checked,
     invert: $('s-invert').checked,
-    dither: $('s-dither').checked,
+    style: $('s-style').value,
+    threshold: Number($('s-threshold').value),
   });
 }
-['s-brightness', 's-rotate', 's-flip_tb', 's-flip_lr', 's-invert', 's-dither'].forEach((id) =>
+['s-brightness', 's-rotate', 's-flip_tb', 's-flip_lr', 's-invert', 's-style', 's-threshold'].forEach((id) =>
   $(id).addEventListener('change', sendSettings)
 );
+$('s-threshold').addEventListener('input', () =>
+  ($('s-threshold-val').textContent = Number($('s-threshold').value) ? $('s-threshold').value : 'auto'));
