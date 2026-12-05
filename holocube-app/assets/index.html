@@ -65,6 +65,13 @@
       <div class="row seg">
         <button id="src-file" class="sel">Song file</button>
         <button id="src-yt">YouTube</button>
+        <button id="src-ext">Other app</button>
+      </div>
+      <div id="ext-box" hidden>
+        <p class="hint">Play the song in any app (Spotify, YouTube Music, YouTube…). Type the song name below and tap Find lyrics,
+          then press <b>Start</b> here at the same moment you start the song. The board keeps time by itself, so you can switch
+          to the music app. Use "Tap at first line" to fine-tune.</p>
+        <p class="now" id="ext-clock">0:00</p>
       </div>
       <div id="file-box"><label class="file">Song on your phone <input type="file" id="song-file" accept="audio/*" /></label></div>
       <div id="yt-box" hidden>
@@ -101,7 +108,7 @@
         <span id="lrc-offset-val">0.0 s</span>
       </div>
       <p class="now" id="lrc-now">—</p>
-      <p class="hint">The song plays in this page on your phone (or a Bluetooth speaker connected to it), from a file or from YouTube. Keep this page open while it plays. Lyrics come from lrclib.net.</p>
+      <p class="hint">Song file and YouTube play in this page (keep it open). Other app plays anywhere while the board keeps time. Lyrics come from lrclib.net.</p>
     </section>
 
     <!-- Notifications -->

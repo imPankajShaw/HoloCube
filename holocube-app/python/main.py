@@ -43,6 +43,10 @@ state = {
 content = {"image": None, "animation": [], "drawing": None}
 versions = {k: 0 for k in ROTATING + ["lyrics", "settings"]}
 lyric = {"line": "", "playing": False}
+# "Other app" mode: the board keeps time itself, so the phone page can sit in the
+# background while the song plays in Spotify / YouTube Music.
+lyric_timer = {"lines": [], "start": None, "paused_at": None, "offset": 0.0, "index": -2}
+DISPLAY_LAG = 0.25
 notification = {"img": None, "until": 0.0, "id": 0}
 info = {"max_frames": 30, "live_fps": None}
 
@@ -399,6 +403,66 @@ def on_lyrics(sid, data):
         versions["lyrics"] += 1
 
 
+def on_lyrics_timer(sid, data):
+    """actions: start {lines:[{t,line}], offset}, pause, resume, stop, offset {offset}, tap"""
+    action = data.get("action")
+    now = time.time()
+    with lock:
+        t = lyric_timer
+        if action == "start":
+            t["lines"] = sorted(({"t": float(l["t"]), "line": str(l["line"])[:200]}
+                                 for l in data.get("lines", [])), key=lambda l: l["t"])
+            t["offset"] = float(data.get("offset", 0))
+            t["start"], t["paused_at"], t["index"] = now, None, -2
+            state["modes"]["lyrics"] = True
+        elif action == "pause" and t["start"] and not t["paused_at"]:
+            t["paused_at"] = now
+        elif action == "resume" and t["paused_at"]:
+            t["start"] += now - t["paused_at"]
+            t["paused_at"] = None
+        elif action == "stop":
+            t["start"] = t["paused_at"] = None
+            lyric["playing"] = False
+            versions["lyrics"] += 1
+        elif action == "offset":
+            t["offset"] = float(data.get("offset", 0))
+        elif action == "tap" and t["start"] and t["lines"]:
+            # the first line is being sung right now
+            t["offset"] = t["lines"][0]["t"] - (now - t["start"]) - DISPLAY_LAG
+    return timer_status()
+
+
+def timer_status():
+    t = lyric_timer
+    if not t["start"]:
+        return {"running": False, "position": 0, "offset": t["offset"]}
+    ref = t["paused_at"] or time.time()
+    return {"running": not t["paused_at"], "position": ref - t["start"], "offset": round(t["offset"], 1)}
+
+
+def update_lyric_timer():
+    """Called from the display loop: pick the current line from the board's own clock."""
+    t = lyric_timer
+    if not t["start"] or t["paused_at"] or not t["lines"]:
+        return
+    pos = time.time() - t["start"] + t["offset"] + DISPLAY_LAG
+    i = -1
+    for k, l in enumerate(t["lines"]):
+        if l["t"] <= pos:
+            i = k
+        else:
+            break
+    if i != t["index"]:
+        t["index"] = i
+        lyric["line"] = t["lines"][i]["line"] if i >= 0 else "♪"
+        lyric["playing"] = True
+        versions["lyrics"] += 1
+    if pos > t["lines"][-1]["t"] + 8:   # song over
+        t["start"] = None
+        lyric["playing"] = False
+        versions["lyrics"] += 1
+
+
 def on_notify(sid, data):
     with lock:
         if not state["modes"]["notifications"]:
@@ -439,6 +503,7 @@ def on_find_lyrics(sid, data):
 
 
 ui.on_message("find_lyrics", on_find_lyrics)
+ui.on_message("lyrics_timer", on_lyrics_timer)
 ui.on_message("get_state", on_get_state)
 ui.on_message("set_mode", on_set_mode)
 ui.on_message("set_settings", on_set_settings)
@@ -498,6 +563,7 @@ def setup():
 
 def loop():
     with lock:
+        update_lyric_timer()
         key, kind = choose()
         b = state["settings"]["brightness"]
         snapshot = None
