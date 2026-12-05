@@ -9,6 +9,29 @@
 const char *MESSAGE = "Hello!";
 // --------------------------------
 
+// ---- Font type and size ----
+// In U8g2 the size is part of the font name: pick one line below.
+// The number is the height in pixels. Keep the text under ~112 px wide
+// so it fits inside the 25 mm cube.
+//
+//   Digital / modern:   u8g2_font_logisoso16_tr  ...20, 24, 28, 32, 38, 42
+//   Clean sans (bold):  u8g2_font_helvB08_tr     ...10, 12, 14, 18, 24
+//   Rounded sans:       u8g2_font_fub11_tr       ...14, 17, 20, 25, 30
+//   Serif (bold):       u8g2_font_ncenB08_tr     ...10, 12, 14, 18, 24
+//   Times (bold):       u8g2_font_timB08_tr      ...10, 12, 14, 18, 24
+//   Typewriter (bold):  u8g2_font_courB08_tr     ...10, 12, 14, 18, 24
+//   Pixel / retro:      u8g2_font_6x10_tr, u8g2_font_7x13_tr,
+//                       u8g2_font_9x15_tr, u8g2_font_10x20_tr
+//   Programmer:         u8g2_font_profont12_tr   ...15, 17, 22, 29
+//
+// Example: change to u8g2_font_helvB18_tr for clean bold text, 18 px tall.
+const uint8_t *FONT = u8g2_font_logisoso24_tr;
+
+// true  = ignore FONT and automatically use the biggest font that fits
+// false = always use FONT above
+const bool AUTO_FIT = false;
+// ------------------------------
+
 // ---- Position fine-tuning ----
 // Negative X_SHIFT moves the text left, positive moves it right.
 // Negative Y_SHIFT moves it up, positive moves it down (as seen on the screen).
@@ -25,7 +48,7 @@ const bool SHOW_BORDER = false;
 U8G2_SH1107_128X128_F_4W_HW_SPI u8g2(U8G2_MIRROR_VERTICAL, /*cs=*/10, /*dc=*/9, /*reset=*/8);
 // U8G2_SH1107_128X128_F_4W_SW_SPI u8g2(U8G2_MIRROR_VERTICAL, /*clock=*/13, /*data=*/11, /*cs=*/10, /*dc=*/9, /*reset=*/8);
 
-// Fonts from largest to smallest: the biggest one that fits is used.
+// Used only when AUTO_FIT is true: largest to smallest, the biggest that fits wins.
 const uint8_t *FONTS[] = {
   u8g2_font_logisoso32_tr,
   u8g2_font_logisoso24_tr,
@@ -38,9 +61,13 @@ const int FONT_COUNT = sizeof(FONTS) / sizeof(FONTS[0]);
 
 void drawCentered(const char *text) {
   u8g2.clearBuffer();
-  for (int i = 0; i < FONT_COUNT; i++) {
-    u8g2.setFont(FONTS[i]);
-    if (u8g2.getStrWidth(text) <= 112 || i == FONT_COUNT - 1) break;
+  if (AUTO_FIT) {
+    for (int i = 0; i < FONT_COUNT; i++) {
+      u8g2.setFont(FONTS[i]);
+      if (u8g2.getStrWidth(text) <= 112 || i == FONT_COUNT - 1) break;
+    }
+  } else {
+    u8g2.setFont(FONT);
   }
   int w = u8g2.getStrWidth(text);
   int ascent = u8g2.getAscent();
