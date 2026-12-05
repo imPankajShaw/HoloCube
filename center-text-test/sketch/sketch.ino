@@ -12,7 +12,7 @@ const char *MESSAGE = "Hello!";
 // ---- Position fine-tuning ----
 // Negative X_SHIFT moves the text left, positive moves it right.
 // Negative Y_SHIFT moves it up, positive moves it down (as seen on the screen).
-const int X_SHIFT = -8;
+const int X_SHIFT = 0;
 const int Y_SHIFT = 0;
 // Set to true to draw a thin border around the whole screen, so you can
 // check that all four edges are visible. Set back to false afterwards.
@@ -54,6 +54,9 @@ void drawCentered(const char *text) {
 
 void setup() {
   u8g2.begin();
+  // Fix for this SH1107 module: without it the picture wraps around.
+  // Found with the calibration sketch (setting "A96": display offset 96).
+  u8g2.sendF("ca", 0xD3, 96);
   u8g2.setContrast(255);
   drawCentered(MESSAGE);
 }
