@@ -62,7 +62,19 @@
     <!-- Lyrics -->
     <section class="card" data-mode="lyrics">
       <div class="head"><h2>Song lyrics</h2><label class="switch"><input type="checkbox" data-toggle="lyrics"><span></span></label></div>
-      <label class="file">Song <input type="file" id="song-file" accept="audio/*" /></label>
+      <div class="row seg">
+        <button id="src-file" class="sel">Song file</button>
+        <button id="src-yt">YouTube</button>
+      </div>
+      <div id="file-box"><label class="file">Song on your phone <input type="file" id="song-file" accept="audio/*" /></label></div>
+      <div id="yt-box" hidden>
+        <div class="row">
+          <input type="text" id="yt-url" placeholder="Paste a YouTube link" />
+          <button id="yt-load">Load</button>
+        </div>
+        <p class="hint"><a id="yt-search" href="https://m.youtube.com" target="_blank" rel="noopener">Search on YouTube</a>, tap Share › Copy link, then paste it here.</p>
+        <div id="yt-wrap"><div id="yt-player"></div></div>
+      </div>
       <div class="row">
         <input type="text" id="lrc-query" placeholder="Song name and artist" />
         <button id="lrc-find">Find lyrics</button>
@@ -78,7 +90,7 @@
         <span id="lrc-offset-val">0.0 s</span>
       </div>
       <p class="now" id="lrc-now">—</p>
-      <p class="hint">The song plays from this page on your phone (or a Bluetooth speaker connected to it). Keep this page open while it plays. Lyrics come from lrclib.net.</p>
+      <p class="hint">The song plays in this page on your phone (or a Bluetooth speaker connected to it), from a file or from YouTube. Keep this page open while it plays. Lyrics come from lrclib.net.</p>
     </section>
 
     <!-- Notifications -->

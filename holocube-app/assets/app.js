@@ -222,12 +222,85 @@ function setLyrics(text) {
   lyricIndex = -1;
   toast(lyrics.length ? `Loaded ${lyrics.length} lyric lines` : 'No timed lines found (need [mm:ss.xx] stamps)');
 }
+// ---- where the song comes from: a file on the phone, or YouTube ----
+let source = 'file';
+let yt = null, ytReady = false;
+const song = {
+  time: () => (source === 'yt' ? (ytReady ? yt.getCurrentTime() : 0) : player.currentTime),
+  duration: () => (source === 'yt' ? (ytReady ? yt.getDuration() : NaN) : player.duration),
+  playing: () => (source === 'yt' ? ytReady && yt.getPlayerState() === 1 : !player.paused && !player.ended),
+};
+function setSource(src) {
+  source = src;
+  $('src-file').classList.toggle('sel', src === 'file');
+  $('src-yt').classList.toggle('sel', src === 'yt');
+  $('file-box').hidden = src !== 'file';
+  player.hidden = src !== 'file';
+  $('yt-box').hidden = src !== 'yt';
+  if (src === 'yt') player.pause();
+  else if (ytReady) yt.pauseVideo();
+}
+$('src-file').addEventListener('click', () => setSource('file'));
+$('src-yt').addEventListener('click', () => setSource('yt'));
+
 $('song-file').addEventListener('change', (e) => {
   const f = e.target.files[0];
   if (!f) return;
   player.src = URL.createObjectURL(f);
   if (!$('lrc-query').value) $('lrc-query').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
 });
+
+function youtubeId(text) {
+  const t = text.trim();
+  if (/^[\w-]{11}$/.test(t)) return t;
+  try {
+    const u = new URL(t);
+    if (u.hostname.includes('youtu.be')) return u.pathname.slice(1, 12);
+    if (u.searchParams.get('v')) return u.searchParams.get('v');
+    const m = u.pathname.match(/\/(?:shorts|embed|live)\/([\w-]{11})/);
+    if (m) return m[1];
+  } catch {}
+  return null;
+}
+let ytApi = null;
+function loadYouTubeApi() {
+  if (!ytApi) {
+    ytApi = new Promise((resolve) => {
+      window.onYouTubeIframeAPIReady = resolve;
+      const sc = document.createElement('script');
+      sc.src = 'https://www.youtube.com/iframe_api';
+      document.head.appendChild(sc);
+    });
+  }
+  return ytApi;
+}
+$('yt-load').addEventListener('click', async () => {
+  const id = youtubeId($('yt-url').value);
+  if (!id) return toast('That doesn\'t look like a YouTube link');
+  await loadYouTubeApi();
+  if (yt) { ytReady = false; yt.loadVideoById(id); yt.pauseVideo(); return; }
+  yt = new YT.Player('yt-player', {
+    videoId: id,
+    playerVars: { playsinline: 1, rel: 0 },
+    events: {
+      onReady: () => { ytReady = true; fillQueryFromVideo(); },
+      onStateChange: (e) => {
+        ytReady = true;
+        if (e.data === YT.PlayerState.PLAYING) { fillQueryFromVideo(); sendLyric(true); requestAnimationFrame(tick); }
+        else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) sendLyric(true);
+      },
+      onError: (e) => toast(e.data === 101 || e.data === 150
+        ? 'This video can\'t be played outside YouTube. Try another upload, such as a lyric video.'
+        : 'YouTube could not play this video'),
+    },
+  });
+});
+function fillQueryFromVideo() {
+  const title = yt && yt.getVideoData ? yt.getVideoData().title : '';
+  if (title && !$('lrc-query').value) {
+    $('lrc-query').value = title.replace(/\(.*?\)|\[.*?\]|\b(?:official|video|lyrics?|full song|hd|4k)\b|\|.*$/gi, ' ').replace(/\s+/g, ' ').trim();
+  }
+}
 
 // Find timed lyrics online (the board looks them up on lrclib.net)
 const fmtTime = (s) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
@@ -241,7 +314,7 @@ ui.on_message('find_lyrics_response', (d) => {
   const box = $('lrc-results');
   box.textContent = '';
   if (d.error) { box.textContent = d.error; return; }
-  const songLen = isFinite(player.duration) ? player.duration : null;
+  const songLen = isFinite(song.duration()) ? song.duration() : null;
   d.results.forEach((r) => {
     const b = document.createElement('button');
     const close = songLen && Math.abs(songLen - r.duration) <= 3 ? ' ✓ matches your song length' : '';
@@ -264,7 +337,7 @@ $('lrc-text').addEventListener('change', () => setLyrics($('lrc-text').value));
 $('lrc-offset').addEventListener('input', () => ($('lrc-offset-val').textContent = Number($('lrc-offset').value).toFixed(1) + ' s'));
 
 function currentLyric() {
-  const t = player.currentTime + Number($('lrc-offset').value);
+  const t = song.time() + Number($('lrc-offset').value);
   let i = -1;
   for (let k = 0; k < lyrics.length && lyrics[k].t <= t; k++) i = k;
   return i;
@@ -275,10 +348,10 @@ function sendLyric(force) {
   lyricIndex = i;
   const line = i >= 0 ? lyrics[i].line : '';
   $('lrc-now').textContent = line || '♪';
-  ui.send_message('lyrics', { line: line || '♪', playing: !player.paused && !player.ended });
+  ui.send_message('lyrics', { line: line || '♪', playing: song.playing() });
 }
 function tick() {
-  if (!player.paused) {
+  if (song.playing()) {
     sendLyric(false);
     requestAnimationFrame(tick);
   }
