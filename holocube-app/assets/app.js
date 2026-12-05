@@ -220,6 +220,7 @@ function parseLRC(text) {
 function setLyrics(text) {
   lyrics = parseLRC(text);
   lyricIndex = -1;
+  updatePlayButton();
   toast(lyrics.length ? `Loaded ${lyrics.length} lyric lines` : 'No timed lines found (need [mm:ss.xx] stamps)');
 }
 // ---- where the song comes from: a file on the phone, or YouTube ----
@@ -247,6 +248,8 @@ $('song-file').addEventListener('change', (e) => {
   const f = e.target.files[0];
   if (!f) return;
   player.src = URL.createObjectURL(f);
+  songLoaded = true;
+  updatePlayButton();
   if (!$('lrc-query').value) $('lrc-query').value = f.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
 });
 
@@ -330,16 +333,18 @@ async function playVideo(id, title) {
   ui.send_message('set_mode', { mode: 'lyrics', enabled: true });
   $('lrc-query').value = '';
   lyrics = []; lyricIndex = -1;
-  if (yt) { ytReady = false; yt.loadVideoById(id); }
+  songLoaded = false; updatePlayButton();
+  if (yt) { ytReady = false; yt.cueVideoById(id); }
   else {
     yt = new YT.Player('yt-player', {
       videoId: id,
-      playerVars: { playsinline: 1, rel: 0, autoplay: 1 },
+      playerVars: { playsinline: 1, rel: 0, autoplay: 0 },
       events: {
-        onReady: () => { ytReady = true; yt.playVideo(); },
+        onReady: () => { ytReady = true; },
         onStateChange: (e) => {
           ytReady = true;
-          if (e.data === YT.PlayerState.PLAYING) { sendLyric(true); requestAnimationFrame(tick); }
+          if (e.data === YT.PlayerState.CUED) { songLoaded = true; updatePlayButton(); }
+          if (e.data === YT.PlayerState.PLAYING) { songLoaded = true; updatePlayButton(); sendLyric(true); startTick(); }
           else if (e.data === YT.PlayerState.PAUSED || e.data === YT.PlayerState.ENDED) sendLyric(true);
         },
         onError: (e) => toast(e.data === 101 || e.data === 150
@@ -350,6 +355,7 @@ async function playVideo(id, title) {
   }
   // Wait for the video's title and length, then find and pick lyrics automatically
   for (let i = 0; i < 40 && !(ytReady && yt.getDuration() > 0); i++) await new Promise((r) => setTimeout(r, 250));
+  if (ytReady && yt.getDuration() > 0) { songLoaded = true; updatePlayButton(); }
   if (!title && yt.getVideoData) title = yt.getVideoData().title || '';
   $('lrc-query').value = cleanTitle(title);
   if ($('lrc-query').value) { autoLyrics = true; $('lrc-find').click(); }
@@ -402,10 +408,10 @@ $('lrc-file').addEventListener('change', async (e) => {
   if (f) setLyrics(await f.text());
 });
 $('lrc-text').addEventListener('change', () => setLyrics($('lrc-text').value));
-$('lrc-offset').addEventListener('input', () => ($('lrc-offset-val').textContent = Number($('lrc-offset').value).toFixed(1) + ' s'));
+$('lrc-offset').addEventListener('input', () => { $('lrc-offset-val').textContent = Number($('lrc-offset').value).toFixed(1) + ' s'; sendLyric(true); });
 
 function currentLyric() {
-  const t = song.time() + Number($('lrc-offset').value);
+  const t = song.time() + Number($('lrc-offset').value) + DISPLAY_LAG;
   let i = -1;
   for (let k = 0; k < lyrics.length && lyrics[k].t <= t; k++) i = k;
   return i;
@@ -418,13 +424,53 @@ function sendLyric(force) {
   $('lrc-now').textContent = line || '♪';
   ui.send_message('lyrics', { line: line || '♪', playing: song.playing() });
 }
-function tick() {
-  if (song.playing()) {
-    sendLyric(false);
-    requestAnimationFrame(tick);
-  }
+// Check the song position 10 times a second (keeps going even if the phone
+// slows down screen animations).
+let tickTimer = null;
+function startTick() {
+  if (tickTimer) return;
+  tickTimer = setInterval(() => {
+    if (song.playing()) sendLyric(false);
+    else { clearInterval(tickTimer); tickTimer = null; sendLyric(true); }
+  }, 100);
 }
-player.addEventListener('play', () => { sendLyric(true); requestAnimationFrame(tick); });
+
+// ---- Play button: only active when a song and lyrics are both ready ----
+let songLoaded = false;
+// The cube shows a new line about a quarter second after it is sent,
+// so lines are sent this much early.
+const DISPLAY_LAG = 0.25;
+function updatePlayButton() {
+  const ready = songLoaded && lyrics.length > 0;
+  $('lyr-play').disabled = !ready;
+  $('lyr-tap').disabled = !ready;
+  $('lyr-status').textContent = ready
+    ? 'Ready. Press Play to start the song and the lyrics together.'
+    : !songLoaded ? 'Choose a song first.' : 'Now choose lyrics (Find lyrics, a .lrc file, or paste).';
+}
+$('lyr-play').addEventListener('click', () => {
+  if (song.playing()) {
+    if (source === 'yt') yt.pauseVideo(); else player.pause();
+    return;
+  }
+  ui.send_message('set_mode', { mode: 'lyrics', enabled: true });
+  lyricIndex = -2;
+  if (source === 'yt') { yt.seekTo(0, true); yt.playVideo(); }
+  else { player.currentTime = 0; player.play(); }
+  startTick();
+});
+// Tap when the first line is actually sung: lines up the whole song.
+$('lyr-tap').addEventListener('click', () => {
+  if (!lyrics.length || !song.playing()) return toast('Press Play first, then tap when the first line is sung');
+  const offset = Math.max(-15, Math.min(15, lyrics[0].t - song.time() - DISPLAY_LAG));
+  $('lrc-offset').value = offset.toFixed(1);
+  $('lrc-offset-val').textContent = offset.toFixed(1) + ' s';
+  sendLyric(true);
+  toast(`Timing set to ${offset.toFixed(1)} s`);
+});
+setInterval(() => { $('lyr-play').textContent = song.playing() ? '⏸ Pause' : '▶ Play with lyrics'; }, 300);
+
+player.addEventListener('play', () => { sendLyric(true); startTick(); });
 player.addEventListener('pause', () => sendLyric(true));
 player.addEventListener('ended', () => sendLyric(true));
 player.addEventListener('seeked', () => sendLyric(true));

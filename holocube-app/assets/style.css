@@ -48,3 +48,6 @@ a { color:var(--accent); }
 .results button.vid { display:flex; gap:10px; align-items:center; padding:6px; }
 .results button.vid img { width:80px; height:60px; object-fit:cover; border-radius:6px; flex:none; background:#000; }
 .results button.vid span { min-width:0; }
+button:disabled { opacity:.4; }
+#lyr-play { flex:2; }
+#lyr-tap { flex:1; background:#22324f; color:var(--text); }

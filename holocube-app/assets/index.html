@@ -92,7 +92,12 @@
       </details>
       <audio id="player" controls></audio>
       <div class="row">
-        <label>Timing <input type="range" id="lrc-offset" min="-3" max="3" step="0.1" value="0"></label>
+        <button id="lyr-play" disabled>▶ Play with lyrics</button>
+        <button id="lyr-tap" disabled title="Tap the moment the first line is sung">Tap at first line</button>
+      </div>
+      <p class="hint" id="lyr-status">Choose a song, then lyrics. Play unlocks once both are ready.</p>
+      <div class="row">
+        <label>Timing <input type="range" id="lrc-offset" min="-15" max="15" step="0.1" value="0"></label>
         <span id="lrc-offset-val">0.0 s</span>
       </div>
       <p class="now" id="lrc-now">—</p>
