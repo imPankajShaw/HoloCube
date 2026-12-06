@@ -9,7 +9,7 @@
 #   2. the current lyric line, if Lyrics is on and the song is playing
 #      (with notes and sparkles floating around it, drawn by the sketch)
 #   3. Text, for a few seconds while you are typing on the phone
-#   4. Image / Animation / Text / Drawing: every one that is on and has
+#   4. Clock / Image / Animation / Text / Drawing: every one that is on and has
 #      content, taking turns every "rotate" seconds
 #
 # Text is live: it auto-sizes as you type. Once it is too long for the cube it
@@ -29,22 +29,25 @@ import time
 
 from arduino.app_utils import App, Bridge
 from arduino.app_bricks.web_ui import WebUI
+import clock_face
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence, features
 
 W = H = 128
 SAFE = 118            # visible area inside the 25 mm cube (pixels, centred)
 PAGE_BYTES = 128
-ROTATING = ["image", "animation", "text", "drawing"]
+ROTATING = ["clock", "image", "animation", "text", "drawing"]
 
 # ---------------- State (changed from the phone page) ----------------
 lock = threading.RLock()
 state = {
-    "modes": {"image": False, "animation": False, "text": True,
+    "modes": {"clock": True, "image": False, "animation": False, "text": False,
               "drawing": False, "lyrics": False, "notifications": True},
     "settings": {"brightness": 255, "flip_tb": True, "flip_lr": False,
                  "invert": False, "style": "solid", "threshold": 0,
                  "rotate_s": 8, "lyrics_fx": "notes",
-                 "leds": True, "led_brightness": 7},
+                 "leds": True, "led_brightness": 7,
+                 "clock_style": "switch", "clock_city": "", "temp_unit": "c",
+                 "clock_seconds": True, "clock_24h": True, "tz": ""},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
 }
@@ -466,6 +469,8 @@ def public_state():
             "anim_frames": len(content["animation"]),
             "max_frames": info["max_frames"],
             "live_fps": info["live_fps"],
+            "weather": {"place": clock_face.weather["place"], "temp": clock_face.temp_text(state["settings"]["temp_unit"]),
+                        "error": clock_face.weather["error"]},
         }
 
 
@@ -767,7 +772,7 @@ def choose():
     if s["modes"]["text"] and now < typing["focus_until"]:
         return ("text", sv), "text"
     available = [m for m in ROTATING if s["modes"][m] and (
-        (m == "text") or (m == "image" and content["image"] is not None) or
+        (m == "text") or (m == "clock") or (m == "image" and content["image"] is not None) or
         (m == "animation" and content["animation"]) or
         (m == "drawing" and content["drawing"] is not None))]
     if not available:
@@ -778,7 +783,38 @@ def choose():
     m = available[rotation["index"] % len(available)]
     if m == "text":   # the text view handles its own changes (see text_tick)
         return ("text", sv), m
+    if m == "clock":  # redraw every second (or minute), and when the temperature changes
+        st = s["settings"]
+        tick = int(now) if st["clock_seconds"] else int(now // 60)
+        return ("clock", tick, clock_style_now(now), clock_face.weather["at"], sv), m
     return (m, versions[m], sv), m
+
+
+def clock_style_now(now):
+    """'switch' shows the vintage dial for 10 s, then the digital clock for 5 s."""
+    style = state["settings"]["clock_style"]
+    if style == "switch":
+        return "analog" if now % 15 < 10 else "digital"
+    return style if style in ("analog", "combo", "digital") else "analog"
+
+
+def clock_snapshot():
+    st = state["settings"]
+    t = clock_face.now_in(st["tz"])
+    return clock_face.clock_image(clock_style_now(time.time()), t, SAFE, st["temp_unit"],
+                                  st["clock_seconds"], st["clock_24h"])
+
+
+def weather_worker():
+    """Refresh the outside temperature every 15 minutes while the clock is on."""
+    tried = None
+    while True:
+        city = state["settings"]["clock_city"].strip()
+        if state["modes"]["clock"] and (time.time() - clock_face.weather["at"] > 900 or tried != city):
+            tried = city
+            clock_face.update_weather(city, log)
+            broadcast()
+        time.sleep(5)
 
 
 def setup():
@@ -804,6 +840,7 @@ def setup():
         show(text_image("HoloCube"))
     info["live_fps"] = round(5 / (time.time() - t0), 1)
     log(f"live speed: {info['live_fps']} frames per second")
+    threading.Thread(target=weather_worker, daemon=True).start()
     log("open the phone page at http://<board-ip>:7000")
 
 
@@ -827,6 +864,8 @@ def loop():
                     l, t, r, bt = box
                     opts = mode | (16 if st["flip_tb"] else 0) | (32 if st["flip_lr"] else 0) | (64 if st["invert"] else 0)
                     fx = (opts, l * 256 + t, (r - 1) * 256 + (bt - 1))
+            elif kind == "clock":
+                snapshot = clock_snapshot()
             elif kind == "image":
                 snapshot = picture_image(content["image"])
             elif kind == "drawing":

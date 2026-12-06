@@ -1,0 +1,283 @@
+# HoloCube clock: a vintage analog dial, digital time, date and the outside temperature.
+#
+# Everything is drawn 4x bigger in greyscale, then scaled down to 128 x 128 and cut to
+# black and white, so circles and hands come out smooth on the OLED.
+
+import json
+import math
+import threading
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+
+from PIL import Image, ImageDraw, ImageFont
+
+W = H = 128
+S = 4                      # supersampling
+SERIF = ["/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf",
+         "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf"]
+SANS = ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
+_fonts = {}
+
+
+def _font(size, serif=False):
+    key = (size, serif)
+    if key not in _fonts:
+        f = None
+        for p in (SERIF + SANS) if serif else SANS:
+            try:
+                f = ImageFont.truetype(p, size)
+                break
+            except OSError:
+                pass
+        if f is None:
+            try:
+                f = ImageFont.load_default(size=size)
+            except TypeError:
+                f = ImageFont.load_default()
+        _fonts[key] = f
+    return _fonts[key]
+
+
+def _finish(big, cut=110):
+    small = big.resize((W, H), Image.LANCZOS)
+    return small.point(lambda v: 255 if v >= cut else 0).convert("1")
+
+
+def _centered(d, xy, text, f, fill=255):
+    x, y = xy
+    l, t, r, b = d.textbbox((0, 0), text, font=f)
+    d.text((x - (l + r) / 2, y - (t + b) / 2), text, font=f, fill=fill)
+
+
+# ---------------- Weather (Open-Meteo, free, no key) ----------------
+weather = {"temp": None, "code": None, "place": "", "lat": None, "lon": None,
+           "tz": None, "offset": None, "at": 0.0, "query": None, "error": None}
+_wlock = threading.Lock()
+
+
+def _get_json(url):
+    req = urllib.request.Request(url, headers={"User-Agent": "HoloCube/1.0"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        return json.loads(r.read().decode())
+
+
+def _locate(city):
+    """City name -> (lat, lon, name, tz). Empty: rough location from the internet address."""
+    if city:
+        q = urllib.parse.urlencode({"name": city, "count": 1, "format": "json"})
+        res = (_get_json("https://geocoding-api.open-meteo.com/v1/search?" + q).get("results") or [])
+        if not res:
+            raise ValueError(f"place not found: {city}")
+        r = res[0]
+        return r["latitude"], r["longitude"], r.get("name", city), r.get("timezone")
+    r = _get_json("http://ip-api.com/json/?fields=status,lat,lon,city,timezone")
+    if r.get("status") != "success":
+        raise ValueError("could not find the location")
+    return r["lat"], r["lon"], r.get("city", ""), r.get("timezone")
+
+
+def update_weather(city, log=print):
+    """Fetch the outside temperature (call from a background thread)."""
+    try:
+        if weather["query"] != city or weather["lat"] is None:
+            lat, lon, place, tz = _locate(city)
+            with _wlock:
+                weather.update(lat=lat, lon=lon, place=place, tz=tz, query=city)
+        q = urllib.parse.urlencode({"latitude": weather["lat"], "longitude": weather["lon"],
+                                    "current": "temperature_2m,weather_code", "timezone": "auto"})
+        r = _get_json("https://api.open-meteo.com/v1/forecast?" + q)
+        cur = r.get("current", {})
+        with _wlock:
+            weather.update(temp=cur.get("temperature_2m"), code=cur.get("weather_code"),
+                           offset=r.get("utc_offset_seconds"), at=time.time(), error=None)
+            if not weather["tz"]:
+                weather["tz"] = r.get("timezone")
+        log(f"weather: {weather['place']} {weather['temp']} °C")
+    except Exception as e:
+        with _wlock:
+            weather["error"] = str(e)
+            weather["at"] = time.time() - 600   # try again in about 5 minutes
+        log("weather error:", e)
+
+
+def now_in(tz_name):
+    """Local time for the phone's / the location's time zone."""
+    for name in (tz_name, weather["tz"]):
+        if name:
+            try:
+                from zoneinfo import ZoneInfo
+                return datetime.now(ZoneInfo(name))
+            except Exception:
+                pass
+    if weather["offset"] is not None:
+        return datetime.now(timezone(timedelta(seconds=weather["offset"])))
+    return datetime.now()
+
+
+def temp_text(unit="c"):
+    t = weather["temp"]
+    if t is None:
+        return ""
+    if unit == "f":
+        return f"{round(t * 9 / 5 + 32)}°F"
+    return f"{round(t)}°C"
+
+
+# ---------------- Drawing ----------------
+ROMAN = {12: "XII", 3: "III", 6: "VI", 9: "IX"}
+
+
+def _pt(cx, cy, r, ang):
+    """ang in degrees, 0 = 12 o'clock, clockwise."""
+    a = math.radians(ang)
+    return cx + r * math.sin(a), cy - r * math.cos(a)
+
+
+def _breguet_hand(d, cx, cy, ang, length, width, ring_at, ring_r, tail=0):
+    """A slim tapered hand with a hollow 'moon' ring near the tip, like old pocket watches."""
+    a = math.radians(ang)
+    ux, uy = math.sin(a), -math.cos(a)        # along the hand
+    px, py = -uy, ux                          # across
+    base = (cx - ux * tail, cy - uy * tail)
+    tip = (cx + ux * length, cy + uy * length)
+    ring = (cx + ux * ring_at, cy + uy * ring_at)
+    d.polygon([(base[0] + px * width, base[1] + py * width),
+               (ring[0] + px * width * 0.55, ring[1] + py * width * 0.55),
+               (ring[0] - px * width * 0.55, ring[1] - py * width * 0.55),
+               (base[0] - px * width, base[1] - py * width)], fill=255)
+    d.ellipse((ring[0] - ring_r, ring[1] - ring_r, ring[0] + ring_r, ring[1] + ring_r),
+              outline=255, width=max(S * 2, int(width * 0.9)))
+    start = (ring[0] + ux * ring_r * 0.8, ring[1] + uy * ring_r * 0.8)
+    d.polygon([(start[0] + px * width * 0.55, start[1] + py * width * 0.55), tip,
+               (start[0] - px * width * 0.55, start[1] - py * width * 0.55)], fill=255)
+
+
+def draw_dial(d, cx, cy, R, t, seconds=True, inner_text=None, date_box=None):
+    """Vintage dial in a canvas that is S times bigger. R = outer radius (big pixels)."""
+    w = S
+    # bezel: thick outer ring, thin inner ring
+    d.ellipse((cx - R, cy - R, cx + R, cy + R), outline=255, width=int(2.2 * w))
+    # minute track: a thin ring with a tick for every minute
+    ro = R - 4.2 * w
+    ri = ro - 3.0 * w
+    d.ellipse((cx - ri, cy - ri, cx + ri, cy + ri), outline=255, width=int(0.8 * w))
+    for m in range(60):
+        if m % 5:
+            d.line([_pt(cx, cy, ri, m * 6), _pt(cx, cy, ro, m * 6)], fill=255, width=int(0.8 * w))
+    # hour markers: Roman numerals at 12/3/6/9, small diamonds between
+    f = _font(int(R * 0.27), serif=True)
+    rn = ri - 0.21 * R
+    for h in range(1, 13):
+        ang = h * 30
+        if h in ROMAN:
+            x, y = _pt(cx, cy, rn, ang)
+            if h == 12 or h == 6:
+                _centered(d, (x, y), ROMAN[h], f)
+            else:
+                _centered(d, (x, y), ROMAN[h], f)
+        else:
+            x, y = _pt(cx, cy, ri - 0.08 * R, ang)
+            s = 0.045 * R
+            a = math.radians(ang)
+            ux, uy = math.sin(a), -math.cos(a)
+            d.polygon([(x + ux * s * 1.8, y + uy * s * 1.8), (x - uy * s, y + ux * s),
+                       (x - ux * s * 1.8, y - uy * s * 1.8), (x + uy * s, y - ux * s)], fill=255)
+    # temperature under XII, date window above VI
+    if inner_text:
+        _centered(d, (cx, cy - R * 0.34), inner_text, _font(int(R * 0.19), serif=True))
+    if date_box:
+        df = _font(int(R * 0.21))
+        x, y = cx, cy + R * 0.36
+        l, tt, r, b = d.textbbox((0, 0), date_box, font=df)
+        pw, ph = (r - l) / 2 + 1.6 * w, (b - tt) / 2 + 1.4 * w
+        d.rectangle((x - pw, y - ph, x + pw, y + ph), outline=255, width=int(0.8 * w))
+        _centered(d, (x, y), date_box, df)
+    # hands
+    hr = (t.hour % 12 + t.minute / 60) * 30
+    mn = (t.minute + t.second / 60) * 6
+    _breguet_hand(d, cx, cy, hr, R * 0.52, 2.4 * w, R * 0.33, R * 0.1, tail=R * 0.06)
+    _breguet_hand(d, cx, cy, mn, R * 0.76, 1.8 * w, R * 0.55, R * 0.085, tail=R * 0.08)
+    if seconds:
+        sa = t.second * 6
+        d.line([_pt(cx, cy, -R * 0.2, sa), _pt(cx, cy, R * 0.8, sa)], fill=255, width=int(0.7 * w))
+        x, y = _pt(cx, cy, -R * 0.14, sa)
+        cr = 0.045 * R
+        d.ellipse((x - cr, y - cr, x + cr, y + cr), fill=255)
+    cr = 0.06 * R
+    d.ellipse((cx - cr, cy - cr, cx + cr, cy + cr), fill=255)
+    cr2 = 0.025 * R
+    d.ellipse((cx - cr2, cy - cr2, cx + cr2, cy + cr2), fill=0)
+
+
+def _weather_icon(d, x, y, s, code):
+    """Tiny weather symbol centred at x, y, size s (big pixels)."""
+    if code is None:
+        return
+    lw = max(3, int(s * 0.12))
+    def cloud(cx, cy, k):
+        for dx, dy, r in ((-0.25, 0.1, 0.25), (0.05, -0.08, 0.32), (0.32, 0.1, 0.22)):
+            d.ellipse((cx + (dx - r) * k, cy + (dy - r) * k, cx + (dx + r) * k, cy + (dy + r) * k), fill=255)
+        d.rectangle((cx - 0.25 * k, cy + 0.05 * k, cx + 0.32 * k, cy + 0.32 * k), fill=255)
+    if code <= 1:                                     # clear
+        r = s * 0.24
+        d.ellipse((x - r, y - r, x + r, y + r), fill=255)
+        for k in range(8):
+            a = math.radians(k * 45)
+            d.line([(x + math.cos(a) * s * 0.34, y + math.sin(a) * s * 0.34),
+                    (x + math.cos(a) * s * 0.48, y + math.sin(a) * s * 0.48)], fill=255, width=lw)
+    elif code <= 3 or code in (45, 48):               # cloudy / fog
+        if code == 2:
+            r = s * 0.2
+            d.ellipse((x - 0.05 * s - r, y - 0.2 * s - r, x - 0.05 * s + r, y - 0.2 * s + r), outline=255, width=lw)
+        cloud(x, y + 0.05 * s, s)
+    else:                                             # rain / snow / storm
+        cloud(x, y - 0.12 * s, s)
+        for k in (-0.25, 0.0, 0.25):
+            if 71 <= code <= 77 or code in (85, 86):
+                r = s * 0.05
+                d.ellipse((x + k * s - r, y + 0.36 * s - r, x + k * s + r, y + 0.36 * s + r), fill=255)
+            else:
+                d.line([(x + k * s, y + 0.27 * s), (x + (k - 0.08) * s, y + 0.45 * s)], fill=255, width=lw)
+
+
+def clock_image(style, t, safe=118, unit="c", seconds=True, h24=True):
+    """style: analog (dial with date window and temperature), combo (dial + digital line),
+    digital (big time, date, temperature)."""
+    big = Image.new("L", (W * S, H * S), 0)
+    d = ImageDraw.Draw(big)
+    c = W * S / 2
+    m = (W - safe) / 2 * S
+    temp = temp_text(unit)
+    hh = t.strftime("%H:%M") if h24 else t.strftime("%I:%M").lstrip("0")
+    if style == "digital":
+        f = _font(int(36 * S))
+        _centered(d, (c, m + 30 * S), hh, f)
+        if seconds:
+            frac = t.second / 59
+            x0, x1, y = m + 10 * S, W * S - m - 10 * S, m + 55 * S
+            d.line([(x0, y), (x1, y)], fill=255, width=S)
+            d.ellipse((x0 + (x1 - x0) * frac - 2.5 * S, y - 2.5 * S, x0 + (x1 - x0) * frac + 2.5 * S, y + 2.5 * S), fill=255)
+        _centered(d, (c, m + 72 * S), t.strftime("%a %d %b").replace(" 0", " "), _font(int(15 * S), serif=True))
+        if temp:
+            tf = _font(int(19 * S))
+            l, tt, r, b = d.textbbox((0, 0), temp, font=tf)
+            tw = r - l
+            icon = 20 * S if weather["code"] is not None else 0
+            x = c - (tw + icon) / 2
+            _weather_icon(d, x + icon / 2 - 1 * S, m + 98 * S, 17 * S, weather["code"])
+            _centered(d, (x + icon + tw / 2, m + 98 * S), temp, tf)
+        return _finish(big)
+    if style == "combo":
+        R = (safe - 30) / 2 * S
+        cy = m + R + 1 * S
+        draw_dial(d, c, cy, R, t, seconds)
+        line = hh + ("   " + temp if temp else "")
+        _centered(d, (c, H * S - m - 13 * S), line, _font(int(13 * S)))
+        _centered(d, (c, H * S - m - 2.5 * S), t.strftime("%a %d %b").replace(" 0", " "), _font(int(9 * S), serif=True))
+        return _finish(big)
+    R = safe / 2 * S - 1 * S
+    draw_dial(d, c, c, R, t, seconds, inner_text=temp or None, date_box=str(t.day))
+    return _finish(big)

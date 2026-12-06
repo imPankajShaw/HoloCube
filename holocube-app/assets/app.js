@@ -38,6 +38,17 @@ function applyState(s) {
   $('text-size').value = String(s.text.size);
   $('lyr-fx').value = st.lyrics_fx || 'notes';
   $('s-leds').checked = st.leds !== false;
+  $('c-style').value = st.clock_style || 'switch';
+  if (document.activeElement !== $('c-city')) $('c-city').value = st.clock_city || '';
+  $('c-seconds').checked = st.clock_seconds !== false;
+  $('c-24h').checked = st.clock_24h !== false;
+  $('c-unit').value = st.temp_unit || 'c';
+  const w = s.weather || {};
+  $('c-weather').textContent = w.temp ? `Now ${w.temp}${w.place ? ' in ' + w.place : ''} (open-meteo.com, every 15 min)`
+    : w.error ? `Temperature not available yet: ${w.error}` : 'Getting the outside temperature from open-meteo.com…';
+  // the clock uses this phone's time zone
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
+  if (tz && st.tz !== tz) ui.send_message('set_settings', { tz });
   $('s-led_brightness').value = st.led_brightness ?? 7;
   $('anim-fps').value = s.anim_fps;
   $('anim-fps-val').textContent = s.anim_fps + ' fps';
@@ -596,6 +607,20 @@ function startLevels() {
     ui.send_message('audio_levels', { levels });
   }, 66);
 }
+
+// ---------- clock ----------
+function sendClock() {
+  ui.send_message('set_settings', {
+    clock_style: $('c-style').value,
+    clock_city: $('c-city').value.trim(),
+    clock_seconds: $('c-seconds').checked,
+    clock_24h: $('c-24h').checked,
+    temp_unit: $('c-unit').value,
+  });
+}
+['c-style', 'c-seconds', 'c-24h', 'c-unit'].forEach((id) => $(id).addEventListener('change', sendClock));
+$('c-city-save').addEventListener('click', () => { sendClock(); toast('Looking up the temperature…'); });
+$('c-city').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('c-city-save').click(); });
 
 $('lyr-fx').addEventListener('change', () => ui.send_message('set_settings', { lyrics_fx: $('lyr-fx').value }));
 

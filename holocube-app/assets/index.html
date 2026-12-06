@@ -14,6 +14,27 @@
   </header>
 
   <main>
+    <!-- Clock -->
+    <section class="card" data-mode="clock">
+      <div class="head"><h2>Clock</h2><label class="switch"><input type="checkbox" data-toggle="clock"><span></span></label></div>
+      <div class="row"><label>Style <select id="c-style">
+        <option value="switch">Vintage dial, then digital</option>
+        <option value="analog">Vintage dial only</option>
+        <option value="combo">Dial with digital time below</option>
+        <option value="digital">Digital only</option>
+      </select></label></div>
+      <div class="row">
+        <input type="text" id="c-city" placeholder="Town for the temperature (empty = automatic)" />
+        <button id="c-city-save">Save</button>
+      </div>
+      <div class="row toggles">
+        <label><input type="checkbox" id="c-seconds"> Seconds</label>
+        <label><input type="checkbox" id="c-24h"> 24-hour</label>
+        <label><select id="c-unit"><option value="c">°C</option><option value="f">°F</option></select></label>
+      </div>
+      <p class="hint" id="c-weather">Outside temperature from open-meteo.com, updated every 15 minutes.</p>
+    </section>
+
     <!-- Text -->
     <section class="card" data-mode="text">
       <div class="head"><h2>Text</h2><label class="switch"><input type="checkbox" data-toggle="text"><span></span></label></div>

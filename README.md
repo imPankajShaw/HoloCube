@@ -29,6 +29,7 @@ Each mode has its own on/off switch on the phone page.
 
 | Mode | What you get |
 |---|---|
+| **Clock** (default) | A vintage analog dial (Roman numerals, minute track, moon-tipped hands) that takes turns with a digital clock, plus the date and the outside temperature. |
 | **Text** | Live text: it appears on the cube as you type, auto-sized and wrapped. Long text scrolls up line by line. |
 | **Image** | Any photo or picture, converted to clean black and white (Solid, Outline or Shading style). |
 | **Animation / video** | Animated GIFs or short videos (up to 29 frames), played by the board at full speed. |
@@ -37,7 +38,7 @@ Each mode has its own on/off switch on the phone page.
 | **Notifications** | Type a title and message; it pops up over everything for a few seconds. |
 | **LED matrix** | The 8 × 13 LEDs on the UNO Q pulse with the music during lyrics or animations, and glow softly otherwise. |
 
-When several of Image, Animation, Text and Drawing are on, they take turns. Notifications interrupt everything,
+When several of Clock, Image, Animation, Text and Drawing are on, they take turns. Notifications interrupt everything,
 and lyrics take over while a song plays.
 
 ## Parts
@@ -158,6 +159,18 @@ In App Lab, click the small arrow next to **Run** and choose **Run at startup**.
 HoloCube by itself whenever it gets power, and you only need the phone.
 
 ## Using the phone page
+
+### Clock
+The clock is on when the app starts, so the cube always shows something.
+- **Style**: "Vintage dial, then digital" (default: the dial for 10 s, then the digital clock for 5 s),
+  "Vintage dial only" (temperature under XII, date window above VI), "Dial with digital time below", or "Digital only"
+  (big time, a seconds bar, date and temperature with a weather symbol).
+- **Town for the temperature**: type your town and press Save. Left empty, the board guesses the location from its
+  internet address. The temperature comes from [Open-Meteo](https://open-meteo.com) (free, no account) every 15 minutes.
+  The board has no temperature sensor, so this is the outside temperature.
+- **Seconds**, **24-hour**, **°C / °F**.
+
+The clock uses your phone's time zone, which the page sends to the board when you open it.
 
 ### Text
 Type in the box and it appears on the cube as you type, in the biggest size that fits. Once the text is too long,
@@ -326,6 +339,8 @@ Bridge functions the sketch provides:
 | Lyrics are early or late | "Tap at first line", or the Timing slider. |
 | YouTube video won't play | The uploader blocked embedding. Pick another result or use "Other app". |
 | LED matrix stays dark | Check "LED matrix light" in Settings, and that the new sketch compiled (`hc_version` 3). |
+| Clock shows no temperature | Check the town name (Clock card shows the error), and that the board is online. |
+| Clock shows the wrong time | Open the phone page once so it sends your time zone. |
 | Phone page doesn't open | Phone on the same Wi-Fi, address `http://<board-ip>:7000`, app running. |
 
 ## Repository layout
@@ -336,6 +351,7 @@ holocube-app/            the App Lab app
   sketch/sketch.ino      STM32 display + LED engine
   sketch/sketch.yaml     board profile (App Lab adds the U8g2 library line)
   python/main.py         Linux side: web server, rendering, lyrics, LED logic
+  python/clock_face.py   vintage dial, digital clock, weather lookup
   python/fonts/          Noto fonts for Indian scripts (OFL)
   assets/                phone page: index.html, app.js, style.css, libs/
 hardware-test/           wiring test sketch
@@ -349,4 +365,5 @@ stand/                   3D-printed stand: STLs, parametric script, previews
 - Display driver: [U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause).
 - Fonts: Noto Sans (SIL Open Font License, see `holocube-app/python/fonts/OFL.txt`), DejaVu (on the board).
 - Lyrics: [LRCLIB](https://lrclib.net), a free synced-lyrics database.
+- Weather and place search: [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Automatic location: ip-api.com.
 - `assets/libs/`: socket.io client and `arduino.js` from Arduino's app-bricks-examples (MPL-2.0 / MIT).

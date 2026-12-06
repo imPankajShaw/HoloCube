@@ -16,6 +16,7 @@ Full guide, wiring and the 3D-printed stand: see the [main README](../README.md)
    ("Switch every" in Settings). Notifications pop up over everything; lyrics take over while the song plays.
 
 ## Modes
+- **Clock** (on by default): vintage analog dial and digital clock with date and outside temperature (Open-Meteo).
 - **Text**: live. It shows on the cube as you type, auto-sized and wrapped to fit. Once it is too long, it scrolls up
   a line at a time (the top line slides out, the new one comes in at the bottom). When you stop typing, the cube reads
   long text through from the top. "Show from start" does the same right away.
