@@ -23,6 +23,7 @@ import urllib.parse
 import urllib.request
 import math
 import os
+import unicodedata
 import threading
 import time
 
@@ -95,16 +96,18 @@ def script_font_file(text):
     return None
 
 
-def font(size, script=None):
-    key = (size, script)
+def _load_font(size, fname=None):
+    """One real font: an Indian-script Noto font, or DejaVu for Latin (English,
+    German, Spanish...)."""
+    key = (size, fname)
     if key not in _font_cache:
         f = None
-        if script:
+        if fname:
             try:
                 engine = ImageFont.Layout.RAQM if HAS_RAQM else ImageFont.Layout.BASIC
-                f = ImageFont.truetype(os.path.join(FONT_DIR, script), size, layout_engine=engine)
+                f = ImageFont.truetype(os.path.join(FONT_DIR, fname), size, layout_engine=engine)
             except OSError as e:
-                log("font missing:", script, e)
+                log("font missing:", fname, e)
         for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
                      "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
             if f is not None:
@@ -122,6 +125,68 @@ def font(size, script=None):
     return _font_cache[key]
 
 
+def _char_font(ch):
+    for lo, hi, fname in SCRIPTS:
+        if lo <= ch <= hi:
+            return fname
+    return None
+
+
+class MixFont:
+    """A font that switches between scripts inside one line, so mixed lyrics
+    (for example Hindi + English, or Tamil + Hindi) show every word."""
+
+    def __init__(self, size):
+        self.size = size
+
+    def runs(self, text):
+        """Split text into (piece, font) runs. Vowel signs and joiners stay with
+        their letter; spaces, digits and punctuation use the Latin font, which
+        has them all."""
+        out, cur, cur_f = [], "", None
+        for ch in text:
+            cat = unicodedata.category(ch)
+            if cur and (cat[0] == "M" or cat == "Cf"):
+                cur += ch                      # matra / virama / ZWJ: same piece
+                continue
+            fname = _char_font(ch)
+            if cur and fname == cur_f:
+                cur += ch
+            else:
+                if cur:
+                    out.append((cur, cur_f))
+                cur, cur_f = ch, fname
+        if cur:
+            out.append((cur, cur_f))
+        return [(t, _load_font(self.size, fname)) for t, fname in out]
+
+
+def font(size, script=None):
+    return MixFont(size)
+
+
+def tlen(d, text, f):
+    """Width of text in pixels (works for MixFont and plain fonts)."""
+    if not isinstance(f, MixFont):
+        return d.textlength(text, font=f)
+    return sum(d.textlength(t, font=rf) for t, rf in f.runs(text))
+
+
+def tdraw(d, xy, text, f, fill):
+    """Draw text with its top-left at xy; each script piece in its own font,
+    all sitting on one shared baseline."""
+    if not isinstance(f, MixFont):
+        d.text(xy, text, font=f, fill=fill)
+        return
+    x, y = xy
+    runs = f.runs(text)
+    # shared baseline: below the tallest ascent among the fonts used in this line
+    base = y + max(rf.getmetrics()[0] for _, rf in runs) if runs else y
+    for t, rf in runs:
+        d.text((x, base), t, font=rf, fill=fill, anchor="ls")
+        x += d.textlength(t, font=rf)
+
+
 def blank():
     return Image.new("1", (W, H), 0)
 
@@ -133,15 +198,15 @@ def wrap_lines(draw, text, f, width, break_long=False):
         cur = ""
         for w in para.split():
             test = (cur + " " + w).strip()
-            if draw.textlength(test, font=f) <= width or (not cur and not break_long):
+            if tlen(draw, test, f) <= width or (not cur and not break_long):
                 cur = test
                 continue
             if cur:
                 lines.append(cur)
             if break_long:
-                while len(w) > 1 and draw.textlength(w, font=f) > width:
+                while len(w) > 1 and tlen(draw, w, f) > width:
                     k = len(w) - 1
-                    while k > 1 and draw.textlength(w[:k], font=f) > width:
+                    while k > 1 and tlen(draw, w[:k], f) > width:
                         k -= 1
                     lines.append(w[:k])
                     w = w[k:]
@@ -162,13 +227,13 @@ def draw_text_box(d, text, box, size=0):
         lines = wrap_lines(d, text, f, bw)
         lh = int(s * (1.45 if script else 1.15))
         total = lh * len(lines)
-        widest = max(d.textlength(l, font=f) for l in lines)
+        widest = max(tlen(d, l, f) for l in lines)
         if (total <= bh and widest <= bw) or s == sizes[-1]:
             break
     y = y0 + (bh - total) / 2
     for l in lines:
-        wl = d.textlength(l, font=f)
-        d.text((x0 + (bw - wl) / 2, y), l, font=f, fill=1)
+        wl = tlen(d, l, f)
+        tdraw(d, (x0 + (bw - wl) / 2, y), l, f, 1)
         y += lh
 
 
@@ -192,7 +257,7 @@ def text_layout(text, size=0):
         f = font(s, script)
         lh = int(s * (1.45 if script else 1.15))
         lines = wrap_lines(d, text, f, bw)
-        if len(lines) * lh <= bh and max(d.textlength(l, font=f) for l in lines) <= bw:
+        if len(lines) * lh <= bh and max(tlen(d, l, f) for l in lines) <= bw:
             break
     else:
         lines = wrap_lines(d, text, f, bw, break_long=True)
@@ -213,7 +278,7 @@ def text_frame(L, top, shift=0):
     for l in vis:
         if y > y1:
             break
-        d.text((x0 + (bw - d.textlength(l, font=f)) / 2, y), l, font=f, fill=1)
+        tdraw(d, (x0 + (bw - tlen(d, l, f)) / 2, y), l, f, 1)
         y += lh
     clip = (x0 - 3, y0 - 3, x1 + 3, y1 + 3)   # lines sliding out vanish at the cube's edge
     img = blank()
@@ -278,10 +343,10 @@ def notification_image(title, message):
     d.rounded_rectangle((m, m, W - m - 1, H - m - 1), radius=8, outline=1, width=2)
     title = (title or "Notification").strip()
     tf = font(15, script_font_file(title))
-    while d.textlength(title, font=tf) > SAFE - 14 and len(title) > 1:
+    while tlen(d, title, tf) > SAFE - 14 and len(title) > 1:
         title = title[:-1]
     d.rectangle((m, m, W - m - 1, m + 22), fill=1)
-    d.text(((W - d.textlength(title, font=tf)) / 2, m + 3), title, font=tf, fill=0)
+    tdraw(d, ((W - tlen(d, title, tf)) / 2, m + 3), title, tf, 0)
     draw_text_box(d, message or "", (m + 6, m + 26, W - m - 6, H - m - 6))
     return img
 
