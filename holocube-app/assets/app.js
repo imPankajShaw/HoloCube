@@ -36,6 +36,7 @@ function applyState(s) {
   $('s-threshold-val').textContent = st.threshold ? st.threshold : 'auto';
   if (document.activeElement !== $('text-value')) $('text-value').value = s.text.value;
   $('text-size').value = String(s.text.size);
+  $('lyr-fx').value = st.lyrics_fx || 'notes';
   $('anim-fps').value = s.anim_fps;
   $('anim-fps-val').textContent = s.anim_fps + ' fps';
   maxFrames = Math.max(1, (s.max_frames || 30) - 1);
@@ -59,9 +60,21 @@ document.querySelectorAll('[data-toggle]').forEach((cb) =>
 );
 
 // ---------- text ----------
-$('text-send').addEventListener('click', () =>
-  ui.send_message('set_text', { text: $('text-value').value, size: Number($('text-size').value) })
-);
+// Live: what you type shows on the cube as you type (sent at most ~7 times a second).
+let textTimer = null, lastTextSend = 0;
+function sendText(live) {
+  clearTimeout(textTimer);
+  textTimer = null;
+  lastTextSend = Date.now();
+  ui.send_message('set_text', { text: $('text-value').value, size: Number($('text-size').value), live });
+}
+$('text-value').addEventListener('input', () => {
+  const wait = 150 - (Date.now() - lastTextSend);
+  if (wait <= 0) sendText(true);
+  else if (!textTimer) textTimer = setTimeout(() => sendText(true), wait);
+});
+$('text-size').addEventListener('change', () => sendText(true));
+$('text-send').addEventListener('click', () => sendText(false));
 
 // ---------- helpers ----------
 function loadImage(file) {
@@ -546,6 +559,8 @@ player.addEventListener('play', () => { sendLyric(true); startTick(); });
 player.addEventListener('pause', () => sendLyric(true));
 player.addEventListener('ended', () => sendLyric(true));
 player.addEventListener('seeked', () => sendLyric(true));
+
+$('lyr-fx').addEventListener('change', () => ui.send_message('set_settings', { lyrics_fx: $('lyr-fx').value }));
 
 // ---------- notifications ----------
 $('n-send').addEventListener('click', () =>

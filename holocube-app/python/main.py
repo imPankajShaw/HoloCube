@@ -7,8 +7,14 @@
 # What is shown, in priority order:
 #   1. a notification (for a few seconds), if Notifications is on
 #   2. the current lyric line, if Lyrics is on and the song is playing
-#   3. Image / Animation / Text / Drawing: every one that is on and has
+#      (with notes and sparkles floating around it, drawn by the sketch)
+#   3. Text, for a few seconds while you are typing on the phone
+#   4. Image / Animation / Text / Drawing: every one that is on and has
 #      content, taking turns every "rotate" seconds
+#
+# Text is live: it auto-sizes as you type. Once it is too long for the cube it
+# scrolls up a line at a time, keeping the newest line at the bottom. When you
+# stop typing, the cube reads through long text from the top, line by line.
 
 import base64
 import io
@@ -36,7 +42,7 @@ state = {
               "drawing": False, "lyrics": False, "notifications": True},
     "settings": {"brightness": 255, "flip_tb": True, "flip_lr": False,
                  "invert": False, "style": "solid", "threshold": 0,
-                 "rotate_s": 8},
+                 "rotate_s": 8, "lyrics_fx": "notes"},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
 }
@@ -48,7 +54,16 @@ lyric = {"line": "", "playing": False}
 lyric_timer = {"lines": [], "start": None, "paused_at": None, "offset": 0.0, "index": -2}
 DISPLAY_LAG = 0.25
 notification = {"img": None, "until": 0.0, "id": 0}
-info = {"max_frames": 30, "live_fps": None}
+info = {"max_frames": 30, "live_fps": None, "fx": False}
+FX_MODES = {"off": 0, "notes": 1, "stars": 2}
+
+# Live text
+TEXT_SIZES = [44, 36, 30, 26, 22, 18, 15]   # auto size: biggest that fits, 15 is the smallest
+TYPING_HOLD = 4.0    # seconds after the last key press: text stays on screen, newest line at the bottom
+READ_HOLD = 1.8      # reading through long text: seconds per line
+END_HOLD = 3.0       # pause on the last lines before starting again from the top
+typing = {"at": 0.0, "focus_until": 0.0}
+tv = {"ver": None, "L": None, "top": 0, "next": 0.0}   # what the text view shows now
 
 
 def log(*args):
@@ -111,17 +126,26 @@ def blank():
     return Image.new("1", (W, H), 0)
 
 
-def wrap_lines(draw, text, f, width):
+def wrap_lines(draw, text, f, width, break_long=False):
+    """Word-wrap text. break_long also splits single words wider than the box."""
     lines = []
     for para in text.split("\n"):
-        words, cur = para.split(), ""
-        for w in words:
+        cur = ""
+        for w in para.split():
             test = (cur + " " + w).strip()
-            if draw.textlength(test, font=f) <= width or not cur:
+            if draw.textlength(test, font=f) <= width or (not cur and not break_long):
                 cur = test
-            else:
+                continue
+            if cur:
                 lines.append(cur)
-                cur = w
+            if break_long:
+                while len(w) > 1 and draw.textlength(w, font=f) > width:
+                    k = len(w) - 1
+                    while k > 1 and draw.textlength(w[:k], font=f) > width:
+                        k -= 1
+                    lines.append(w[:k])
+                    w = w[k:]
+            cur = w
         lines.append(cur)
     return lines
 
@@ -153,6 +177,98 @@ def text_image(text, size=0):
     m = (W - SAFE) // 2 + 2
     draw_text_box(ImageDraw.Draw(img), text, (m, m, W - m, H - m), size)
     return img
+
+
+def text_layout(text, size=0):
+    """Wrap text for the live text view: biggest size that fits, else the
+    smallest size, with as many lines as it needs (the view scrolls)."""
+    d = ImageDraw.Draw(blank())
+    m = (W - SAFE) // 2 + 2
+    box = (m, m, W - m, H - m)
+    bw, bh = box[2] - box[0], box[3] - box[1]
+    text = text or ""
+    script = script_font_file(text)
+    for s in ([size] if size else TEXT_SIZES):
+        f = font(s, script)
+        lh = int(s * (1.45 if script else 1.15))
+        lines = wrap_lines(d, text, f, bw)
+        if len(lines) * lh <= bh and max(d.textlength(l, font=f) for l in lines) <= bw:
+            break
+    else:
+        lines = wrap_lines(d, text, f, bw, break_long=True)
+    return {"lines": lines, "font": f, "size": s, "lh": lh, "cap": max(1, bh // lh), "box": box}
+
+
+def text_frame(L, top, shift=0):
+    """One picture of the text view: lines top.. top+cap, moved up by shift pixels."""
+    x0, y0, x1, y1 = L["box"]
+    bw, bh = x1 - x0, y1 - y0
+    lines, lh, cap, f = L["lines"], L["lh"], L["cap"], L["font"]
+    layer = blank()
+    d = ImageDraw.Draw(layer)
+    if len(lines) <= cap:
+        vis, y = lines, y0 + (bh - lh * len(lines)) / 2
+    else:
+        vis, y = lines[top:top + cap + 1], y0 + (bh - lh * cap) / 2 - shift
+    for l in vis:
+        if y > y1:
+            break
+        d.text((x0 + (bw - d.textlength(l, font=f)) / 2, y), l, font=f, fill=1)
+        y += lh
+    clip = (x0 - 3, y0 - 3, x1 + 3, y1 + 3)   # lines sliding out vanish at the cube's edge
+    img = blank()
+    img.paste(layer.crop(clip), clip[:2])
+    return img
+
+
+def slide_frames(L, top):
+    """Frames that slide the view up one line, from top to top + 1."""
+    steps = max(1, min(4, round((info["live_fps"] or 8) * 0.3)))
+    return [text_frame(L, top, L["lh"] * k / steps) for k in range(1, steps + 1)]
+
+
+def text_tick(now, force):
+    """Pictures to send for the Text mode now (often none)."""
+    ver = (versions["text"], versions["settings"])
+    typing_now = now - typing["at"] < TYPING_HOLD
+    if tv["ver"] != ver:
+        old, old_top = tv["L"], tv["top"]
+        L = text_layout(state["text"]["value"], state["text"]["size"])
+        n, cap = len(L["lines"]), L["cap"]
+        top = max(0, n - cap) if typing_now else 0
+        # a new line at the bottom while typing: slide the old top line out
+        slide = (old is not None and not force and typing_now and top == old_top + 1
+                 and old["size"] == L["size"] and old["cap"] == cap
+                 and old["lines"][old_top + 1:old_top + cap] == L["lines"][old_top + 1:old_top + cap])
+        frames = slide_frames(L, old_top) if slide else [text_frame(L, top)]
+        tv.update(ver=ver, L=L, top=top,
+                  next=(typing["at"] + TYPING_HOLD) if typing_now else now + READ_HOLD + 1)
+        return frames
+    L, top = tv["L"], tv["top"]
+    n, cap = len(L["lines"]), L["cap"]
+    frames = [text_frame(L, top)] if force else []
+    if force:
+        tv["next"] = max(tv["next"], now + READ_HOLD)
+    if n > cap and not typing_now and now >= tv["next"]:
+        if top < n - cap:            # pop the top line, bring in the next one
+            frames += slide_frames(L, top)
+            tv["top"] = top + 1
+            tv["next"] = now + (END_HOLD if tv["top"] == n - cap else READ_HOLD)
+        else:                        # back to the start
+            tv["top"] = 0
+            frames = [text_frame(L, 0)]
+            tv["next"] = now + READ_HOLD + 1
+    return frames
+
+
+def lyric_image(line, fx):
+    """The lyric line. With the animation on, it leaves a little room above
+    and below for the notes and sparkles. Returns (image, box of the words)."""
+    img = blank()
+    m = (W - SAFE) // 2 + 2
+    gap = 10 if fx else 0
+    draw_text_box(ImageDraw.Draw(img), line, (m, m + gap, W - m, H - m - gap))
+    return img, img.getbbox() or (64, 60, 64, 68)
 
 
 def notification_image(title, message):
@@ -232,6 +348,10 @@ def decode_data_url(data_url):
     return Image.open(io.BytesIO(base64.b64decode(b64)))
 
 
+_REVERSE_BITS = bytes(int(f"{i:08b}"[::-1], 2) for i in range(256))
+_TRANSPOSE = getattr(getattr(Image, "Transpose", Image), "TRANSPOSE")
+
+
 def to_pages(img):
     """128x128 image -> display memory layout: 16 pages x 128 bytes, LSB on top."""
     s = state["settings"]
@@ -242,19 +362,10 @@ def to_pages(img):
         img = ImageOps.flip(img)
     if s["flip_lr"]:
         img = ImageOps.mirror(img)
-    px = img.load()
-    pages = []
-    for p in range(H // 8):
-        y0 = p * 8
-        row = bytearray(W)
-        for x in range(W):
-            v = 0
-            for bit in range(8):
-                if px[x, y0 + bit]:
-                    v |= 1 << bit
-            row[x] = v
-        pages.append(bytes(row))
-    return pages
+    # Transposed, each row of packed bytes is one pixel column: byte p holds
+    # rows 8p..8p+7 (top row in the high bit), so reverse the bits.
+    data = img.transpose(_TRANSPOSE).tobytes().translate(_REVERSE_BITS)
+    return [data[p::H // 8] for p in range(H // 8)]
 
 
 # ---------------- Bridge (only called from the display loop) ----------------
@@ -320,12 +431,19 @@ def on_set_settings(sid, data):
 
 
 def on_set_text(sid, data):
+    """live: sent while typing (several times a second). Otherwise the Show button."""
+    live = bool(data.get("live"))
+    now = time.time()
     with lock:
-        state["text"]["value"] = str(data.get("text", ""))[:300]
+        was_on = state["modes"]["text"]
+        state["text"]["value"] = str(data.get("text", ""))[:1000]
         state["text"]["size"] = int(data.get("size", 0) or 0)
         state["modes"]["text"] = True
         versions["text"] += 1
-    broadcast()
+        typing["at"] = now if live else 0.0
+        typing["focus_until"] = now + (TYPING_HOLD if live else max(TYPING_HOLD, state["settings"]["rotate_s"]))
+    if not live or not was_on:
+        broadcast()
 
 
 def on_set_image(sid, data):
@@ -530,6 +648,8 @@ def choose():
         return ("notification", notification["id"], sv), "notification"
     if s["modes"]["lyrics"] and lyric["playing"]:
         return ("lyrics", versions["lyrics"], sv), "lyrics"
+    if s["modes"]["text"] and now < typing["focus_until"]:
+        return ("text", sv), "text"
     available = [m for m in ROTATING if s["modes"][m] and (
         (m == "text") or (m == "image" and content["image"] is not None) or
         (m == "animation" and content["animation"]) or
@@ -540,6 +660,8 @@ def choose():
         rotation["index"] += 1
         rotation["since"] = now
     m = available[rotation["index"] % len(available)]
+    if m == "text":   # the text view handles its own changes (see text_tick)
+        return ("text", sv), m
     return (m, versions[m], sv), m
 
 
@@ -552,6 +674,10 @@ def setup():
             log("waiting for sketch...", e)
             time.sleep(1)
     log("sketch ready, animation slots:", info["max_frames"])
+    try:
+        info["fx"] = int(Bridge.call("hc_version")) >= 2
+    except Exception:
+        log("old sketch: no lyrics animation (upload the new sketch)")
     # quick speed test, shown in the page's settings
     t0 = time.time()
     for _ in range(5):
@@ -567,13 +693,20 @@ def loop():
         key, kind = choose()
         b = state["settings"]["brightness"]
         snapshot = None
-        if key != shown["key"]:
+        text_frames, fx = [], None
+        if kind == "text":
+            text_frames = text_tick(time.time(), force=key != shown["key"])
+        elif key != shown["key"]:
             if kind == "notification":
                 snapshot = notification["img"]
             elif kind == "lyrics":
-                snapshot = text_image(lyric["line"] or "♪")
-            elif kind == "text":
-                snapshot = text_image(state["text"]["value"], state["text"]["size"])
+                st = state["settings"]
+                mode = FX_MODES.get(st["lyrics_fx"], 1) if info["fx"] else 0
+                snapshot, box = lyric_image(lyric["line"] or "♪", mode)
+                if mode:
+                    l, t, r, bt = box
+                    opts = mode | (16 if st["flip_tb"] else 0) | (32 if st["flip_lr"] else 0) | (64 if st["invert"] else 0)
+                    fx = (opts, l * 256 + t, (r - 1) * 256 + (bt - 1))
             elif kind == "image":
                 snapshot = picture_image(content["image"])
             elif kind == "drawing":
@@ -587,8 +720,16 @@ def loop():
         if b != shown["brightness"]:
             Bridge.call("hc_contrast", b)
             shown["brightness"] = b
-        if key != shown["key"]:
-            if kind == "animation":
+        if kind == "text":
+            for f in text_frames:
+                show(f)
+            shown["key"] = key
+        elif key != shown["key"]:
+            if kind == "lyrics" and fx:
+                Bridge.call("hc_stop")          # hold the picture while the new words upload
+                upload(0, snapshot)
+                Bridge.call("hc_fx", 0, *fx)    # the board animates around them
+            elif kind == "animation":
                 if shown["anim_key"] != key:
                     for i, f in enumerate(frames):
                         upload(1 + i, f)
