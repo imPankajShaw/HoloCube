@@ -7,6 +7,9 @@ Arduino UNO Q + 1.5" SH1107 128x128 SPI OLED + 25 mm beam-splitter cube.
 - `assets/`: the phone page (`index.html`, `app.js`, `style.css`, `libs/`).
 
 ## Use it
+
+Full guide, wiring and the 3D-printed stand: see the [main README](../README.md).
+
 1. Run the app from App Lab.
 2. On your phone (same Wi-Fi), open `http://<board-ip>:7000`.
 3. Switch modes on and off with the toggles. If several of Image, Animation, Text and Drawing are on, they take turns
@@ -23,6 +26,8 @@ Arduino UNO Q + 1.5" SH1107 128x128 SPI OLED + 25 mm beam-splitter cube.
   each line appears on the cube in time. Use "Timing" to nudge lyrics earlier or later. "Animation" adds floating
   music notes and sparkles (or twinkling stars) around the words. The sketch draws them at 20 frames per second, so
   only one picture per lyric line goes over the Bridge.
+- **LED matrix**: the UNO Q's LEDs pulse with the music during lyrics or animations and glow softly otherwise
+  (on/off and brightness in Settings).
 - **Notifications**: type a title and message; it shows for a few seconds. (A web page can't read your phone's own
   notifications; that would need an extra app such as Tasker.)
 
