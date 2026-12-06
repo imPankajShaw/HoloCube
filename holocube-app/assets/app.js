@@ -43,6 +43,8 @@ function applyState(s) {
   $('c-seconds').checked = st.clock_seconds !== false;
   $('c-24h').checked = st.clock_24h !== false;
   $('c-unit').value = st.temp_unit || 'c';
+  $('c-spin').value = st.clock_spin || 'fan';
+  $('c-spin-fps').value = String(st.spin_fps || 12);
   const w = s.weather || {};
   $('c-weather').textContent = w.temp ? `Now ${w.temp}${w.place ? ' in ' + w.place : ''} (open-meteo.com, every 15 min)`
     : w.error ? `Temperature not available yet: ${w.error}` : 'Getting the outside temperature from open-meteo.com…';
@@ -616,9 +618,11 @@ function sendClock() {
     clock_seconds: $('c-seconds').checked,
     clock_24h: $('c-24h').checked,
     temp_unit: $('c-unit').value,
+    clock_spin: $('c-spin').value,
+    spin_fps: Number($('c-spin-fps').value),
   });
 }
-['c-style', 'c-seconds', 'c-24h', 'c-unit'].forEach((id) => $(id).addEventListener('change', sendClock));
+['c-style', 'c-seconds', 'c-24h', 'c-unit', 'c-spin', 'c-spin-fps'].forEach((id) => $(id).addEventListener('change', sendClock));
 $('c-city-save').addEventListener('click', () => { sendClock(); toast('Looking up the temperature…'); });
 $('c-city').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('c-city-save').click(); });
 

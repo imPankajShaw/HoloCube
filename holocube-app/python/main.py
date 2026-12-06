@@ -47,7 +47,8 @@ state = {
                  "rotate_s": 8, "lyrics_fx": "notes",
                  "leds": True, "led_brightness": 7,
                  "clock_style": "switch", "clock_city": "", "temp_unit": "c",
-                 "clock_seconds": True, "clock_24h": True, "tz": ""},
+                 "clock_seconds": True, "clock_24h": True, "tz": "",
+                 "clock_spin": "fan", "spin_fps": 12},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
 }
@@ -63,6 +64,7 @@ info = {"max_frames": 30, "live_fps": None, "fx": False, "leds": False}
 # LED matrix (8 x 13 on the UNO Q): 0 off, 1 soft glow, 2 beat bars, 3 bars from the phone's music
 audio = {"levels": None, "at": 0.0}
 led = {"sent": None, "levels_at": 0.0, "line": None}
+SPIN_FRAMES = 24      # one turn of the spinning clock
 FX_MODES = {"off": 0, "notes": 1, "stars": 2}
 
 # Live text
@@ -785,8 +787,12 @@ def choose():
         return ("text", sv), m
     if m == "clock":  # redraw every second (or minute), and when the temperature changes
         st = s["settings"]
+        style = clock_style_now(now)
+        if st["clock_spin"] in ("fan", "turntable") and style != "digital":
+            # the dial turns: frames are made once a minute and the board plays them
+            return ("clockspin", int(now // 60), style, clock_face.weather["at"], sv), "clockspin"
         tick = int(now) if st["clock_seconds"] else int(now // 60)
-        return ("clock", tick, clock_style_now(now), clock_face.weather["at"], sv), m
+        return ("clock", tick, style, clock_face.weather["at"], sv), m
     return (m, versions[m], sv), m
 
 
@@ -866,6 +872,13 @@ def loop():
                     fx = (opts, l * 256 + t, (r - 1) * 256 + (bt - 1))
             elif kind == "clock":
                 snapshot = clock_snapshot()
+            elif kind == "clockspin":
+                if shown["anim_key"] != key:
+                    st = state["settings"]
+                    frames = clock_face.spin_frames(key[2], clock_face.now_in(st["tz"]), st["clock_spin"],
+                                                    SPIN_FRAMES, SAFE, st["temp_unit"], st["clock_24h"])
+                    snapshot = frames[0]
+                fps = max(2, min(30, state["settings"]["spin_fps"]))
             elif kind == "image":
                 snapshot = picture_image(content["image"])
             elif kind == "drawing":
@@ -888,6 +901,13 @@ def loop():
                 Bridge.call("hc_stop")          # hold the picture while the new words upload
                 upload(0, snapshot)
                 Bridge.call("hc_fx", 0, *fx)    # the board animates around them
+            elif kind == "clockspin":
+                if shown["anim_key"] != key:
+                    show(snapshot)                  # still dial while the turning frames upload
+                    for i, f in enumerate(frames):
+                        upload(1 + i, f)
+                    shown["anim_key"] = key
+                Bridge.call("hc_play", 1, SPIN_FRAMES, fps, 0)
             elif kind == "animation":
                 if shown["anim_key"] != key:
                     for i, f in enumerate(frames):

@@ -243,7 +243,7 @@ def _weather_icon(d, x, y, s, code):
                 d.line([(x + k * s, y + 0.27 * s), (x + (k - 0.08) * s, y + 0.45 * s)], fill=255, width=lw)
 
 
-def clock_image(style, t, safe=118, unit="c", seconds=True, h24=True):
+def clock_image(style, t, safe=118, unit="c", seconds=True, h24=True, big_only=False):
     """style: analog (dial with date window and temperature), combo (dial + digital line),
     digital (big time, date, temperature)."""
     big = Image.new("L", (W * S, H * S), 0)
@@ -277,7 +277,39 @@ def clock_image(style, t, safe=118, unit="c", seconds=True, h24=True):
         line = hh + ("   " + temp if temp else "")
         _centered(d, (c, H * S - m - 13 * S), line, _font(int(13 * S)))
         _centered(d, (c, H * S - m - 2.5 * S), t.strftime("%a %d %b").replace(" 0", " "), _font(int(9 * S), serif=True))
-        return _finish(big)
+        return big if big_only else _finish(big)
     R = safe / 2 * S - 1 * S
     draw_dial(d, c, c, R, t, seconds, inner_text=temp or None, date_box=str(t.day))
-    return _finish(big)
+    return big if big_only else _finish(big)
+
+
+def spin_frames(style, t, spin, count=24, safe=118, unit="c", h24=True):
+    """One full turn of the dial as `count` frames.
+    fan: the whole face turns round like fan blades. turntable: it turns round its upright axis
+    like a 3D object on a turntable (the back half is the face seen from behind)."""
+    big = clock_image(style, t, safe, unit, seconds=False, h24=h24, big_only=True)
+    frames = []
+    if style == "combo":   # only the dial part turns, the digital line stays put
+        R = (safe - 30) / 2 * S
+        m = (W - safe) / 2 * S
+        cy = m + R + 1 * S
+        box = (int(W * S / 2 - R - S), int(cy - R - S), int(W * S / 2 + R + S), int(cy + R + S))
+    else:
+        box = (0, 0, W * S, H * S)
+    part = big.crop(box)
+    for i in range(count):
+        ang = 360 * i / count
+        img = big.copy()
+        if spin == "turntable":
+            k = math.cos(math.radians(ang))
+            wdt = max(1, int(part.width * abs(k)))
+            p = part.resize((wdt, part.height), Image.BILINEAR)
+            if k < 0:
+                p = p.transpose(Image.FLIP_LEFT_RIGHT)
+            img.paste(0, box)
+            img.paste(p, (box[0] + (part.width - wdt) // 2, box[1]))
+        else:
+            img.paste(0, box)
+            img.paste(part.rotate(-ang, resample=Image.BICUBIC), box[:2])
+        frames.append(_finish(img))
+    return frames

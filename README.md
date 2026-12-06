@@ -168,6 +168,9 @@ The clock is on when the app starts, so the cube always shows something.
 - **Town for the temperature**: type your town and press Save. Left empty, the board guesses the location from its
   internet address. The temperature comes from [Open-Meteo](https://open-meteo.com) (free, no account) every 15 minutes.
   The board has no temperature sensor, so this is the outside temperature.
+- **Spin**: the dial keeps turning "Like a fan" (default) or round its upright axis like a "Turntable (3D)",
+  at Slow, Medium or Fast speed. The board plays the 24 frames of a turn itself and they are redrawn once a minute
+  (the second hand is left out while spinning). "Off" shows a still dial with a second hand.
 - **Seconds**, **24-hour**, **°C / °F**.
 
 The clock uses your phone's time zone, which the page sends to the board when you open it.
