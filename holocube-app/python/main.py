@@ -43,7 +43,8 @@ state = {
               "drawing": False, "lyrics": False, "notifications": True},
     "settings": {"brightness": 255, "flip_tb": True, "flip_lr": False,
                  "invert": False, "style": "solid", "threshold": 0,
-                 "rotate_s": 8, "lyrics_fx": "notes"},
+                 "rotate_s": 8, "lyrics_fx": "notes",
+                 "leds": True, "led_brightness": 7},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
 }
@@ -55,7 +56,10 @@ lyric = {"line": "", "playing": False}
 lyric_timer = {"lines": [], "start": None, "paused_at": None, "offset": 0.0, "index": -2}
 DISPLAY_LAG = 0.25
 notification = {"img": None, "until": 0.0, "id": 0}
-info = {"max_frames": 30, "live_fps": None, "fx": False}
+info = {"max_frames": 30, "live_fps": None, "fx": False, "leds": False}
+# LED matrix (8 x 13 on the UNO Q): 0 off, 1 soft glow, 2 beat bars, 3 bars from the phone's music
+audio = {"levels": None, "at": 0.0}
+led = {"sent": None, "levels_at": 0.0, "line": None}
 FX_MODES = {"off": 0, "notes": 1, "stars": 2}
 
 # Live text
@@ -646,6 +650,52 @@ def update_lyric_timer():
         versions["lyrics"] += 1
 
 
+def on_audio_levels(sid, data):
+    """13 bands 0..8 from the phone page while a song file plays (Web Audio analyser)."""
+    try:
+        lv = [max(0, min(8, int(v))) for v in list(data.get("levels", []))[:13]]
+    except Exception:
+        return
+    if len(lv) == 13:
+        with lock:
+            audio["levels"], audio["at"] = lv, time.time()
+
+
+def led_tick(kind):
+    """Pick the LED pattern for what is happening now and tell the sketch when it changes."""
+    if not info["leds"]:
+        return
+    now = time.time()
+    with lock:
+        st = state["settings"]
+        music = state["modes"]["lyrics"] and lyric["playing"]
+        fresh = audio["levels"] is not None and now - audio["at"] < 0.6
+        if not st["leds"]:
+            mode = 0
+        elif fresh:
+            mode = 3
+        elif music or kind == "animation":
+            mode = 2
+        else:
+            mode = 1
+        want = (mode, max(0, min(7, int(st["led_brightness"]))))
+        levels = audio["levels"] if mode == 3 and audio["at"] != led["levels_at"] else None
+        line_changed = music and led["line"] != versions["lyrics"]
+        led["line"] = versions["lyrics"]
+    try:
+        if want != led["sent"]:
+            Bridge.call("hc_led_mode", *want)
+            led["sent"] = want
+        if levels is not None:
+            Bridge.call("hc_led_levels", bytes(levels))
+            led["levels_at"] = audio["at"]
+        if line_changed and mode == 2:
+            Bridge.call("hc_led_pulse")     # a flash on every new lyric line
+    except Exception as e:
+        log("led error:", e)
+        led["sent"] = None
+
+
 def on_notify(sid, data):
     with lock:
         if not state["modes"]["notifications"]:
@@ -697,6 +747,7 @@ ui.on_message("set_anim_fps", on_set_anim_fps)
 ui.on_message("set_drawing", on_set_drawing)
 ui.on_message("lyrics", on_lyrics)
 ui.on_message("notify", on_notify)
+ui.on_message("audio_levels", on_audio_levels)
 
 
 # ---------------- Display loop ----------------
@@ -740,7 +791,11 @@ def setup():
             time.sleep(1)
     log("sketch ready, animation slots:", info["max_frames"])
     try:
-        info["fx"] = int(Bridge.call("hc_version")) >= 2
+        version = int(Bridge.call("hc_version"))
+        info["fx"] = version >= 2
+        info["leds"] = version >= 3
+        if not info["leds"]:
+            log("old sketch: no LED matrix (upload the new sketch)")
     except Exception:
         log("old sketch: no lyrics animation (upload the new sketch)")
     # quick speed test, shown in the page's settings
@@ -806,6 +861,7 @@ def loop():
     except Exception as e:
         log("display error:", e)
         time.sleep(1)
+    led_tick(kind)
     time.sleep(0.05)
 
 

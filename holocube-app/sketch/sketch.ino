@@ -17,6 +17,7 @@
 #include <U8g2lib.h>
 #include <SPI.h>
 #include <vector>
+#include <Arduino_LED_Matrix.h>
 
 // Python handles mirroring/flipping, so the display runs unrotated here.
 U8G2_SH1107_128X128_F_4W_HW_SPI u8g2(U8G2_R0, /*cs=*/10, /*dc=*/9, /*reset=*/8);
@@ -210,7 +211,7 @@ void pushSlot(int slot) {
 // ---- Functions Python can call ----
 
 int hc_ping() { return MAX_FRAMES; }
-int hc_version() { return 2; }   // 2 = has hc_fx
+int hc_version() { return 3; }   // 2 = has hc_fx, 3 = has LED matrix
 
 // Store one page (128 bytes) of a frame.
 int hc_page(int slot, int page, std::vector<uint8_t> data) {
@@ -281,12 +282,94 @@ int hc_clear() {
   return 0;
 }
 
+// ---------------- Built-in 8x13 LED matrix (lights up the box) ----------------
+// Modes: 0 off, 1 glow (idle), 2 beat (music playing, no audio data),
+//        3 spectrum (music playing, band levels sent from the phone).
+Arduino_LED_Matrix matrix;
+const int MX_W = 13, MX_H = 8;
+uint8_t mxFrame[MX_W * MX_H];
+int ledMode = 1;
+int ledMax = 7;                       // brightness 0..7
+float bars[MX_W];                     // current bar heights (0..8)
+float targets[MX_W];                  // heights from the phone (spectrum mode)
+unsigned long lastLed = 0, lastLevels = 0, nextKick = 0;
+float flash = 0;                      // brief flash on each new lyric line
+
+inline void mxSet(int x, int y, int v) {
+  if (x >= 0 && x < MX_W && y >= 0 && y < MX_H) mxFrame[y * MX_W + x] = (uint8_t)constrain(v, 0, 7);
+}
+
+void ledGlow(unsigned long now) {
+  // slow diagonal wave that "breathes", never fully dark
+  float t = now / 1000.0f;
+  for (int y = 0; y < MX_H; y++)
+    for (int x = 0; x < MX_W; x++) {
+      float w = (sinf(t * 1.3f - (x + y) * 0.45f) + 1) * 0.5f;
+      float b = (sinf(t * 0.6f) + 1) * 0.25f + 0.5f;
+      mxSet(x, y, (int)(1 + w * b * (ledMax - 1) + 0.5f));
+    }
+}
+
+void ledBars(unsigned long now, bool fromPhone) {
+  if (!fromPhone && now >= nextKick) {
+    // no audio data: make up a lively equalizer that kicks every ~0.3 s
+    for (int x = 0; x < MX_W; x++) {
+      float centre = 1.0f - fabsf(x - 6) / 8.0f;     // a bit taller in the middle
+      targets[x] = random(2, 9) * (0.55f + 0.45f * centre);
+    }
+    nextKick = now + random(220, 420);
+  }
+  for (int x = 0; x < MX_W; x++) {
+    if (targets[x] > bars[x]) bars[x] = targets[x];  // jump up
+    else bars[x] = max(0.0f, bars[x] - (fromPhone ? 0.6f : 0.45f));  // fall slowly
+    if (!fromPhone) targets[x] *= 0.8f;
+  }
+  for (int y = 0; y < MX_H; y++)
+    for (int x = 0; x < MX_W; x++) {
+      int h = (int)(bars[x] + 0.5f);
+      int row = MX_H - 1 - y;                         // 0 = bottom
+      int v = 0;
+      if (row < h) v = (row == h - 1) ? ledMax : max(1, ledMax - 2 - (h - 1 - row) / 2);
+      v = max(v, (int)(flash * ledMax));
+      mxSet(x, y, v);
+    }
+  flash = max(0.0f, flash - 0.25f);
+}
+
+void ledTick(unsigned long now) {
+  if (now - lastLed < 33) return;                     // ~30 updates a second
+  lastLed = now;
+  if (ledMode == 0 || ledMax == 0) memset(mxFrame, 0, sizeof(mxFrame));
+  else if (ledMode == 1) ledGlow(now);
+  else ledBars(now, ledMode == 3 && now - lastLevels < 1000);
+  matrix.draw(mxFrame);
+}
+
+int hc_led_mode(int mode, int brightness) {
+  ledMode = constrain(mode, 0, 3);
+  ledMax = constrain(brightness, 0, 7);
+  return 0;
+}
+
+// 13 band levels, 0..8 each, from the phone's audio analysis
+int hc_led_levels(std::vector<uint8_t> levels) {
+  for (int x = 0; x < MX_W && x < (int)levels.size(); x++) targets[x] = min(8, (int)levels[x]);
+  lastLevels = millis();
+  return 0;
+}
+
+int hc_led_pulse() { flash = 0.8f; nextKick = 0; return 0; }
+
 void setup() {
   u8g2.begin();
   u8g2.sendF("ca", 0xD3, DISPLAY_OFFSET);
   u8g2.setContrast(255);
   u8g2.clearBuffer();
   u8g2.sendBuffer();
+
+  matrix.begin();
+  matrix.setGrayscaleBits(3);
+  matrix.clear();
 
   Bridge.begin();
   // provide_safe: these run between loop() passes, so they never clash with playback.
@@ -299,11 +382,15 @@ void setup() {
   Bridge.provide_safe("hc_stop", hc_stop);
   Bridge.provide_safe("hc_contrast", hc_contrast);
   Bridge.provide_safe("hc_clear", hc_clear);
+  Bridge.provide_safe("hc_led_mode", hc_led_mode);
+  Bridge.provide_safe("hc_led_levels", hc_led_levels);
+  Bridge.provide_safe("hc_led_pulse", hc_led_pulse);
 }
 
 void loop() {
   // Keep loop() short: Bridge calls only run between passes.
   unsigned long now = millis();
+  ledTick(now);
   if (fxOn) {
     if (lastFx == 0 || now - lastFx >= FX_MS) { lastFx = now; fxFrame(); }
     return;

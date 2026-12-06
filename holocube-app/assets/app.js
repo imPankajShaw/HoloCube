@@ -37,6 +37,8 @@ function applyState(s) {
   if (document.activeElement !== $('text-value')) $('text-value').value = s.text.value;
   $('text-size').value = String(s.text.size);
   $('lyr-fx').value = st.lyrics_fx || 'notes';
+  $('s-leds').checked = st.leds !== false;
+  $('s-led_brightness').value = st.led_brightness ?? 7;
   $('anim-fps').value = s.anim_fps;
   $('anim-fps-val').textContent = s.anim_fps + ' fps';
   maxFrames = Math.max(1, (s.max_frames || 30) - 1);
@@ -525,7 +527,7 @@ $('lyr-play').addEventListener('click', () => {
   ui.send_message('set_mode', { mode: 'lyrics', enabled: true });
   lyricIndex = -2;
   if (source === 'yt') { yt.seekTo(0, true); yt.playVideo(); }
-  else { player.currentTime = 0; player.play(); }
+  else { startLevels(); player.currentTime = 0; player.play(); }
   startTick();
 });
 // Tap when the first line is actually sung: lines up the whole song.
@@ -555,10 +557,45 @@ $('lyr-play').addEventListener('contextmenu', (e) => {
   toast('Started over');
 });
 
-player.addEventListener('play', () => { sendLyric(true); startTick(); });
+player.addEventListener('play', () => { sendLyric(true); startTick(); startLevels(); });
 player.addEventListener('pause', () => sendLyric(true));
 player.addEventListener('ended', () => sendLyric(true));
 player.addEventListener('seeked', () => sendLyric(true));
+
+// ---------- LED matrix: send the song's loudness per band to the board ----------
+// 13 bands (one per LED column), 0..8 each, about 15 times a second while a song file plays.
+let audioCtx = null, analyser = null, bins = null, levelTimer = null;
+function startLevels() {
+  try {
+    if (!audioCtx) {
+      audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const srcNode = audioCtx.createMediaElementSource(player);
+      analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      analyser.smoothingTimeConstant = 0.6;
+      srcNode.connect(analyser);
+      analyser.connect(audioCtx.destination);
+      bins = new Uint8Array(analyser.frequencyBinCount);
+    }
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+  } catch (e) { return; }
+  if (levelTimer) return;
+  levelTimer = setInterval(() => {
+    if (player.paused || player.ended || source !== 'file') { clearInterval(levelTimer); levelTimer = null; return; }
+    analyser.getByteFrequencyData(bins);
+    const n = bins.length, levels = [];
+    for (let i = 0; i < 13; i++) {
+      // log-spaced bands from ~60 Hz to ~11 kHz
+      const lo = Math.max(1, Math.floor(1.4 * Math.pow(n / 1.4 * 0.5, i / 13)));
+      const hi = Math.max(lo + 1, Math.floor(1.4 * Math.pow(n / 1.4 * 0.5, (i + 1) / 13)));
+      let sum = 0;
+      for (let k = lo; k < hi; k++) sum += bins[k];
+      const v = sum / (hi - lo) / 255;
+      levels.push(Math.max(0, Math.min(8, Math.round((v - 0.25) / 0.65 * 8))));
+    }
+    ui.send_message('audio_levels', { levels });
+  }, 66);
+}
 
 $('lyr-fx').addEventListener('change', () => ui.send_message('set_settings', { lyrics_fx: $('lyr-fx').value }));
 
@@ -577,9 +614,11 @@ function sendSettings() {
     invert: $('s-invert').checked,
     style: $('s-style').value,
     threshold: Number($('s-threshold').value),
+    leds: $('s-leds').checked,
+    led_brightness: Number($('s-led_brightness').value),
   });
 }
-['s-brightness', 's-rotate', 's-flip_tb', 's-flip_lr', 's-invert', 's-style', 's-threshold'].forEach((id) =>
+['s-brightness', 's-rotate', 's-flip_tb', 's-flip_lr', 's-invert', 's-style', 's-threshold', 's-leds', 's-led_brightness'].forEach((id) =>
   $(id).addEventListener('change', sendSettings)
 );
 $('s-threshold').addEventListener('input', () =>
