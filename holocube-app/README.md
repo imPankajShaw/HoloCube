@@ -13,12 +13,16 @@ Arduino UNO Q + 1.5" SH1107 128x128 SPI OLED + 25 mm beam-splitter cube.
    ("Switch every" in Settings). Notifications pop up over everything; lyrics take over while the song plays.
 
 ## Modes
-- **Text**: auto-sized and wrapped to fit the cube.
+- **Text**: live. It shows on the cube as you type, auto-sized and wrapped to fit. Once it is too long, it scrolls up
+  a line at a time (the top line slides out, the new one comes in at the bottom). When you stop typing, the cube reads
+  long text through from the top. "Show from start" does the same right away.
 - **Image**: any photo or picture, converted with the "Picture style" setting: Solid (default, no dots), Outline, or Shading.
 - **Animation / video**: animated GIFs, or short videos (the phone grabs up to 29 frames). The board plays them at full speed.
 - **Drawing**: draw on the phone, it appears live.
 - **Song lyrics**: pick a song on the phone and a timed `.lrc` lyrics file (or paste one). The song plays on the phone and
-  each line appears on the cube in time. Use "Timing" to nudge lyrics earlier or later.
+  each line appears on the cube in time. Use "Timing" to nudge lyrics earlier or later. "Animation" adds floating
+  music notes and sparkles (or twinkling stars) around the words. The sketch draws them at 20 frames per second, so
+  only one picture per lyric line goes over the Bridge.
 - **Notifications**: type a title and message; it shows for a few seconds. (A web page can't read your phone's own
   notifications; that would need an extra app such as Tasker.)
 

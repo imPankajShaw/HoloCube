@@ -17,15 +17,16 @@
     <!-- Text -->
     <section class="card" data-mode="text">
       <div class="head"><h2>Text</h2><label class="switch"><input type="checkbox" data-toggle="text"><span></span></label></div>
-      <textarea id="text-value" rows="2" placeholder="Type something…"></textarea>
+      <textarea id="text-value" rows="3" maxlength="1000" placeholder="Type something… it shows on the cube as you type"></textarea>
       <div class="row">
         <select id="text-size">
           <option value="0">Auto size</option>
           <option value="12">Small</option><option value="18">Medium</option>
           <option value="26">Large</option><option value="36">Huge</option>
         </select>
-        <button id="text-send">Show</button>
+        <button id="text-send">Show from start</button>
       </div>
+      <p class="hint">Long text scrolls up a line at a time while you type. When you stop, the cube reads it through from the top.</p>
     </section>
 
     <!-- Image -->
@@ -108,6 +109,13 @@
         <span id="lrc-offset-val">0.0 s</span>
       </div>
       <p class="now" id="lrc-now">—</p>
+      <div class="row">
+        <label>Animation <select id="lyr-fx">
+          <option value="notes">Floating notes &amp; sparkles</option>
+          <option value="stars">Twinkling stars</option>
+          <option value="off">Off</option>
+        </select></label>
+      </div>
       <p class="hint">Song file and YouTube play in this page (keep it open). Other app plays anywhere while the board keeps time. Lyrics come from lrclib.net.</p>
     </section>
 
