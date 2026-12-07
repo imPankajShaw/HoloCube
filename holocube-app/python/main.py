@@ -48,7 +48,7 @@ state = {
                  "leds": True, "led_brightness": 7,
                  "clock_style": "switch", "clock_city": "", "temp_unit": "c",
                  "clock_seconds": True, "clock_24h": True, "tz": "",
-                 "clock_spin": "holo", "spin_fps": 12},
+                 "clock_spin": "ledfan", "spin_fps": 12},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
 }
@@ -788,7 +788,7 @@ def choose():
     if m == "clock":  # redraw every second (or minute), and when the temperature changes
         st = s["settings"]
         style = clock_style_now(now)
-        if st["clock_spin"] in ("holo", "fan", "turntable") and style != "digital":
+        if st["clock_spin"] in ("ledfan", "holo", "fan", "turntable") and style != "digital":
             # the dial turns: frames are made once a minute and the board plays them
             return ("clockspin", int(now // 60), style, clock_face.weather["at"], sv), "clockspin"
         tick = int(now) if st["clock_seconds"] else int(now // 60)

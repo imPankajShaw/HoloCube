@@ -168,8 +168,9 @@ The clock is on when the app starts, so the cube always shows something.
 - **Town for the temperature**: type your town and press Save. Left empty, the board guesses the location from its
   internet address. The temperature comes from [Open-Meteo](https://open-meteo.com) (free, no account) every 15 minutes.
   The board has no temperature sensor, so this is the outside temperature.
-- **Spin**: "Hologram fan" (default) makes the dial look like a 3D hologram LED fan: the time stands still,
-  drawn in rings of light, while three dotted LED blades sweep round a hub. "Whole dial turns" rotates the face,
+- **Spin**: "LED fan clock" (default) looks like a USB LED clock fan: a dotted rim, dot-matrix 12 / 3 / 6 / 9,
+  hands made of LED dots and a round hub, with a gap sweeping round the rim like the blade passing.
+  "Hologram rings" draws the vintage dial in rings of light with three dotted blades sweeping round. "Whole dial turns" rotates the face,
   and "Turntable (3D)" turns it round its upright axis. Slow, Medium or Fast speed. The board plays the 24 frames of a turn itself and they are redrawn once a minute
   (the second hand is left out while spinning). "Off" shows a still dial with a second hand.
 - **Seconds**, **24-hour**, **°C / °F**.

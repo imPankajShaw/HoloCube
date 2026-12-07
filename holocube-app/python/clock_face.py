@@ -299,6 +299,8 @@ def spin_frames(style, t, spin, count=24, safe=118, unit="c", h24=True):
     part = big.crop(box)
     if spin == "holo":
         return _holo_frames(big, box, count)
+    if spin == "ledfan":
+        return ledfan_frames(t, safe, count)
     for i in range(count):
         ang = 360 * i / count
         img = big.copy()
@@ -362,4 +364,61 @@ def _holo_frames(big, box, count, blades=3):
                 dist += 3 * S
         d.ellipse((cx - hub, cy - hub, cx + hub, cy + hub), outline=255, width=int(1.2 * S))
         frames.append(_finish(img))
+    return frames
+
+
+
+# 5 x 7 dot-matrix digits, like the LEDs of a clock fan
+DOT_DIGITS = {
+    "1": ["..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."],
+    "2": [".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"],
+    "3": ["####.", "....#", "....#", ".###.", "....#", "....#", "####."],
+    "6": [".###.", "#....", "#....", "####.", "#...#", "#...#", ".###."],
+    "9": [".###.", "#...#", "#...#", ".####", "....#", "....#", ".###."],
+}
+
+
+def _dot(d, x, y, r):
+    d.ellipse(((x - r) * S, (y - r) * S, (x + r) * S, (y + r) * S), fill=255)
+
+
+def ledfan_frames(t, safe=118, count=24):
+    """Look of a USB LED clock fan: everything is made of separate LED dots, a dotted
+    rim, dot-matrix 12 / 3 / 6 / 9, hands as rows of dots and a round hub. A short gap
+    runs round the rim like the blade sweeping past, while the time stands still."""
+    cx = cy = W / 2
+    R = safe / 2 - 2
+    rim_n = 60
+    pitch = 2.6                        # dot spacing in the digits
+    frames = []
+    for i in range(count):
+        big = Image.new("L", (W * S, H * S), 0)
+        d = ImageDraw.Draw(big)
+        gap = int(rim_n * i / count)
+        for k in range(rim_n):
+            if (k - gap) % rim_n < 3:
+                continue               # the sweeping gap
+            x, y = _pt(cx, cy, R, k * 6)
+            _dot(d, x, y, 1.25 if k % 5 == 0 else 0.95)
+        for h, txt in ((12, "12"), (3, "3"), (6, "6"), (9, "9")):
+            nx, ny = _pt(cx, cy, R * 0.70, h * 30)
+            wdt = (len(txt) * 6 - 1) * pitch
+            x0, y0 = nx - wdt / 2 + pitch / 2, ny - 3 * pitch
+            for j, ch in enumerate(txt):
+                for row, line in enumerate(DOT_DIGITS[ch]):
+                    for col, on in enumerate(line):
+                        if on == "#":
+                            _dot(d, x0 + (j * 6 + col) * pitch, y0 + row * pitch, 0.95)
+        hub = R * 0.17
+        hr = (t.hour % 12 + t.minute / 60) * 30
+        mn = t.minute * 6
+        for ang, length, step, rad in ((hr, R * 0.52, 4.2, 1.45), (mn, R * 0.8, 3.8, 1.1)):
+            dist = hub + 3
+            while dist <= length:
+                x, y = _pt(cx, cy, dist, ang)
+                _dot(d, x, y, rad)
+                dist += step
+        d.ellipse(((cx - hub) * S, (cy - hub) * S, (cx + hub) * S, (cy + hub) * S), fill=255)
+        d.ellipse(((cx - 1.6) * S, (cy - 1.6) * S, (cx + 1.6) * S, (cy + 1.6) * S), fill=0)
+        frames.append(_finish(big, cut=100))
     return frames
