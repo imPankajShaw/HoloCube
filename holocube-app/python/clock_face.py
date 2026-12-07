@@ -297,6 +297,8 @@ def spin_frames(style, t, spin, count=24, safe=118, unit="c", h24=True):
     else:
         box = (0, 0, W * S, H * S)
     part = big.crop(box)
+    if spin == "holo":
+        return _holo_frames(big, box, count)
     for i in range(count):
         ang = 360 * i / count
         img = big.copy()
@@ -311,5 +313,53 @@ def spin_frames(style, t, spin, count=24, safe=118, unit="c", h24=True):
         else:
             img.paste(0, box)
             img.paste(part.rotate(-ang, resample=Image.BICUBIC), box[:2])
+        frames.append(_finish(img))
+    return frames
+
+
+def _holo_frames(big, box, count, blades=3):
+    """Look of a 3D hologram LED fan: the picture stands still, but it is made of
+    concentric rings of light (each LED on a blade draws one circle), with the
+    blades themselves sweeping round as dotted LED strips and a hub in the middle."""
+    from PIL import ImageChops
+    cx, cy = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+    R = (box[2] - box[0]) / 2
+    # ring mask: a 1 px dark gap every 5 px (in final pixels), like the gaps between LEDs
+    rings = Image.new("L", big.size, 0)
+    rd = ImageDraw.Draw(rings)
+    step, gap = 5 * S, 1.0 * S
+    rd.ellipse((cx - R, cy - R, cx + R, cy + R), fill=255)
+    r = R - step + gap
+    while r > 0:
+        rd.ellipse((cx - r, cy - r, cx + r, cy + r), fill=0)
+        r -= gap
+        if r <= 0:
+            break
+        rd.ellipse((cx - r, cy - r, cx + r, cy + r), fill=255)
+        r -= step - gap
+    rd.rectangle((0, 0, big.width, box[1]), fill=255)            # outside the fan (combo text) untouched
+    rd.rectangle((0, box[3], big.width, big.height), fill=255)
+    base = ImageChops.multiply(big, rings)
+    frames = []
+    hub = 0.09 * R
+    for i in range(count):
+        img = base.copy()
+        d = ImageDraw.Draw(img)
+        d.ellipse((cx - hub * 1.6, cy - hub * 1.6, cx + hub * 1.6, cy + hub * 1.6), fill=0)
+        for b in range(blades):
+            ang = (360 / blades) * b + (360 / blades) * i / count
+            a = math.radians(ang)
+            ux, uy = math.sin(a), -math.cos(a)
+            px, py = -uy, ux
+            # dark slot either side of the blade, then a dotted LED strip
+            for k in (-1.6, 1.6):
+                d.line([(cx + px * k * S + ux * hub, cy + py * k * S + uy * hub),
+                        (cx + px * k * S + ux * R, cy + py * k * S + uy * R)], fill=0, width=int(1.2 * S))
+            dist = hub * 1.6
+            while dist < R - 1 * S:
+                x, y = cx + ux * dist, cy + uy * dist
+                d.ellipse((x - 0.9 * S, y - 0.9 * S, x + 0.9 * S, y + 0.9 * S), fill=255)
+                dist += 3 * S
+        d.ellipse((cx - hub, cy - hub, cx + hub, cy + hub), outline=255, width=int(1.2 * S))
         frames.append(_finish(img))
     return frames

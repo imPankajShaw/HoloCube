@@ -43,7 +43,7 @@ function applyState(s) {
   $('c-seconds').checked = st.clock_seconds !== false;
   $('c-24h').checked = st.clock_24h !== false;
   $('c-unit').value = st.temp_unit || 'c';
-  $('c-spin').value = st.clock_spin || 'fan';
+  $('c-spin').value = st.clock_spin || 'holo';
   $('c-spin-fps').value = String(st.spin_fps || 12);
   const w = s.weather || {};
   $('c-weather').textContent = w.temp ? `Now ${w.temp}${w.place ? ' in ' + w.place : ''} (open-meteo.com, every 15 min)`
