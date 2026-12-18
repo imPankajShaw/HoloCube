@@ -615,9 +615,17 @@ function startLevels() {
 function renderShapes(s) {
   const sh = s.shapes || {};
   const grid = $('shape-grid');
-  if (grid.childElementCount !== (s.shape_list || []).length) {
+  if (grid.querySelectorAll('button').length !== (s.shape_list || []).length) {
     grid.innerHTML = '';
-    for (const [key, label] of s.shape_list || []) {
+    let group = null;
+    for (const [key, label, g] of s.shape_list || []) {
+      if (g && g !== group) {
+        group = g;
+        const h = document.createElement('div');
+        h.className = 'shape-group';
+        h.textContent = g;
+        grid.appendChild(h);
+      }
       const b = document.createElement('button');
       b.textContent = label;
       b.dataset.shape = key;
@@ -625,7 +633,7 @@ function renderShapes(s) {
       grid.appendChild(b);
     }
   }
-  for (const b of grid.children) b.classList.toggle('sel', !sh.cycle && b.dataset.shape === sh.pattern);
+  for (const b of grid.querySelectorAll('button')) b.classList.toggle('sel', !sh.cycle && b.dataset.shape === sh.pattern);
   $('sh-cycle').checked = !!sh.cycle;
   if (document.activeElement !== $('sh-cycle-s')) $('sh-cycle-s').value = sh.cycle_s || 12;
   $('sh-fps').value = sh.fps || 15;

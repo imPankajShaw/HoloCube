@@ -30,7 +30,7 @@ Each mode has its own on/off switch on the phone page.
 | Mode | What you get |
 |---|---|
 | **Clock** (default) | A vintage analog dial (Roman numerals, minute track, moon-tipped hands) that takes turns with a digital clock, plus the date and the outside temperature. |
-| **3D shapes** | Wireframe 3D objects that turn and float: cube, diamond, pyramid, crystal ball, dodecahedron, donut, globe, 4D hypercube, atom, DNA helix, cube with moons and a tunnel. Pick one, or play them all in turn. |
+| **3D shapes** | 24 animated patterns: turning, floating wireframe shapes (cube, 4D hypercube, atom, DNA…), scenes (world globe with real coastlines, rain, shooting stars), animal DNA (rat, elephant, tiger, dog, horse) and 3D-printing timelapses. Pick one, or play them all in turn. |
 | **Text** | Live text: it appears on the cube as you type, auto-sized and wrapped. Long text scrolls up line by line. |
 | **Image** | Any photo or picture, converted to clean black and white (Solid, Outline or Shading style). |
 | **Animation / video** | Animated GIFs or short videos (up to 29 frames), played by the board at full speed. |
@@ -192,6 +192,11 @@ few seconds (set the time next to it). **Speed** sets how fast they turn (frames
 | DNA helix | A double helix with rungs, turning. |
 | Cube with moons | Three small cubes orbit a big one. |
 | Tunnel | Flying through turning squares. |
+| World globe | The Earth turning on its tilted axis, with real coastlines (Natural Earth 1:110m, public domain, stored in `python/worldmap.py`). |
+| Rain | Rain from two clouds, splashes and ripples on the ground, and a flash of lightning. |
+| Shooting stars | A twinkling sky with meteors streaking across. |
+| Animal DNA: Rat, Elephant, Tiger, Dog, Horse | A turning double helix with the animal's silhouette, name and real chromosome count (42, 56, 38, 78, 64). The helix itself looks the same in every animal; its rungs follow a made-up base sequence per animal (solid = A-T, broken = G-C). |
+| 3D printing: Vase, Chess pawn, Twisted star, Heart | A timelapse: the nozzle runs round each new layer on the build plate until the object is finished. |
 
 ### Text
 Type in the box and it appears on the cube as you type, in the biggest size that fits. Once the text is too long,
@@ -373,7 +378,8 @@ holocube-app/            the App Lab app
   sketch/sketch.yaml     board profile (App Lab adds the U8g2 library line)
   python/main.py         Linux side: web server, rendering, lyrics, LED logic
   python/clock_face.py   vintage dial, digital clock, weather lookup
-  python/shapes.py       3D wireframe shapes (perspective, depth-shaded lines)
+  python/shapes.py       3D shapes, scenes, animal DNA and 3D-printing patterns
+  python/worldmap.py     land/sea map for the world globe (Natural Earth, public domain)
   python/fonts/          Noto fonts for Indian scripts (OFL)
   assets/                phone page: index.html, app.js, style.css, libs/
 hardware-test/           wiring test sketch
@@ -387,5 +393,6 @@ stand/                   3D-printed stand: STLs, parametric script, previews
 - Display driver: [U8g2](https://github.com/olikraus/u8g2) (BSD-2-Clause).
 - Fonts: Noto Sans (SIL Open Font License, see `holocube-app/python/fonts/OFL.txt`), DejaVu (on the board).
 - Lyrics: [LRCLIB](https://lrclib.net), a free synced-lyrics database.
+- World map: [Natural Earth](https://www.naturalearthdata.com) 1:110m land (public domain).
 - Weather and place search: [Open-Meteo](https://open-meteo.com) (CC BY 4.0). Automatic location: ip-api.com.
 - `assets/libs/`: socket.io client and `arduino.js` from Arduino's app-bricks-examples (MPL-2.0 / MIT).

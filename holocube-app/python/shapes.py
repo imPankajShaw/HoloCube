@@ -245,19 +245,315 @@ def _tunnel(c, t):
             c.line(pts[q], pts[(q + 1) % 4], 1 - z * 2, 1.1 + z)
 
 
+# ---------------- Text helper ----------------
+_fonts = {}
+
+
+def _font(size):
+    from PIL import ImageFont
+    if size not in _fonts:
+        f = None
+        for path in ("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+                     "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+            try:
+                f = ImageFont.truetype(path, size)
+                break
+            except OSError:
+                pass
+        _fonts[size] = f or ImageFont.load_default()
+    return _fonts[size]
+
+
+def _text(c, x, y, txt, size):
+    f = _font(int(size * S))
+    l, t, r, b = c.d.textbbox((0, 0), txt, font=f)
+    c.d.text((x * S - (l + r) / 2, y * S - (t + b) / 2), txt, font=f, fill=255)
+
+
+def _rand(seed):
+    """Small repeatable random numbers (same picture every time)."""
+    x = seed * 2654435761 % 4294967296
+
+    def nxt():
+        nonlocal x
+        x = (1103515245 * x + 12345) % 2147483648
+        return x / 2147483648
+    return nxt
+
+
+# ---------------- Animal DNA ----------------
+# Every animal's DNA has the same double-helix shape; what differs is the order of
+# the base pairs and how the DNA is packed into chromosomes. The rungs here follow a
+# made-up sequence per animal (solid = A-T, broken = G-C); the chromosome count is real.
+ANIMALS = {
+    "rat": ("RAT", 42, 11),
+    "elephant": ("ELEPHANT", 56, 23),
+    "tiger": ("TIGER", 38, 37),
+    "dog": ("DOG", 78, 41),
+    "horse": ("HORSE", 64, 53),
+}
+
+
+def _animal(c, kind, x0, y0, w, h):
+    """Small side-view silhouette, facing right, in the box x0, y0, w, h."""
+    d = c.d
+
+    def P(x, y):
+        return ((x0 + x * w) * S, (y0 + y * h) * S)
+
+    def ell(x, y, rx, ry, fill=255):
+        d.ellipse((*P(x - rx, y - ry), *P(x + rx, y + ry)), fill=fill)
+
+    def poly(*pts, fill=255):
+        d.polygon([P(*q) for q in pts], fill=fill)
+
+    def line(*pts, wd=1.4):
+        d.line([P(*q) for q in pts], fill=255, width=int(wd * S), joint="curve")
+
+    def legs(xs, top, bottom, wd=0.07):
+        for x in xs:
+            d.rectangle((*P(x - wd / 2, top), *P(x + wd / 2, bottom)), fill=255)
+
+    if kind == "rat":
+        ell(0.45, 0.62, 0.28, 0.22)
+        poly((0.68, 0.45), (0.95, 0.68), (0.66, 0.78))
+        ell(0.68, 0.42, 0.07, 0.09)
+        line((0.18, 0.7), (0.06, 0.85), (0.0, 0.6), (0.06, 0.35), wd=1.0)
+        legs((0.3, 0.6), 0.78, 0.92, 0.05)
+    elif kind == "elephant":
+        ell(0.42, 0.42, 0.32, 0.26)
+        ell(0.76, 0.34, 0.15, 0.17)
+        poly((0.84, 0.4), (0.95, 0.62), (0.94, 0.95), (0.86, 0.95), (0.85, 0.66), (0.78, 0.5))
+        ell(0.66, 0.38, 0.1, 0.16, fill=0)
+        d.ellipse((*P(0.58, 0.24), *P(0.74, 0.54)), outline=255, width=S)
+        legs((0.2, 0.36, 0.52, 0.64), 0.55, 1.0, 0.1)
+        line((0.1, 0.4), (0.03, 0.62), wd=1.0)
+    elif kind == "tiger":
+        ell(0.45, 0.45, 0.32, 0.18)
+        ell(0.8, 0.36, 0.13, 0.15)
+        poly((0.72, 0.22), (0.76, 0.12), (0.8, 0.22))
+        legs((0.2, 0.32, 0.58, 0.7), 0.5, 0.95, 0.07)
+        line((0.14, 0.4), (0.04, 0.3), (0.02, 0.08), wd=1.2)
+        for x in (0.3, 0.42, 0.54):
+            d.line([P(x, 0.29), P(x + 0.04, 0.5)], fill=0, width=int(1.1 * S))
+    elif kind == "dog":
+        ell(0.45, 0.48, 0.28, 0.15)
+        ell(0.76, 0.3, 0.12, 0.13)
+        poly((0.8, 0.26), (1.0, 0.34), (0.98, 0.42), (0.8, 0.42))
+        poly((0.68, 0.22), (0.66, 0.46), (0.74, 0.4))
+        legs((0.24, 0.36, 0.56, 0.68), 0.52, 0.95, 0.07)
+        line((0.18, 0.44), (0.08, 0.2), wd=1.2)
+    else:  # horse
+        ell(0.42, 0.45, 0.3, 0.15)
+        poly((0.6, 0.4), (0.78, 0.06), (0.88, 0.1), (0.74, 0.45))
+        poly((0.78, 0.04), (1.0, 0.22), (0.95, 0.3), (0.82, 0.18))
+        legs((0.2, 0.3, 0.55, 0.65), 0.52, 1.0, 0.06)
+        poly((0.13, 0.4), (0.04, 0.82), (0.09, 0.84), (0.17, 0.48))
+
+
+def _dna(animal):
+    name, chromosomes, seed = ANIMALS[animal]
+    rnd = _rand(seed)
+    seq = [rnd() < 0.5 for _ in range(16)]
+
+    def draw(c, t):
+        n = 16
+        cx, top, bottom = 64, 12, 92
+        pts = []
+        for i in range(n):
+            y = top + (bottom - top) * i / (n - 1)
+            a = TAU * t + i * 0.62
+            pts.append(((cx + 26 * math.cos(a), y, math.sin(a)), (cx + 26 * math.cos(a + math.pi), y, math.sin(a + math.pi))))
+        for i, (p, q) in enumerate(pts):
+            if seq[i]:
+                c.line(p, q, (p[2] + q[2]) / 2, 1.1)          # A-T: solid rung
+            else:                                             # G-C: rung with a gap
+                m1 = ((p[0] * 0.6 + q[0] * 0.4), p[1])
+                m2 = ((p[0] * 0.4 + q[0] * 0.6), p[1])
+                c.line(p, m1, p[2], 1.1)
+                c.line(m2, q, q[2], 1.1)
+            if i:
+                for k in (0, 1):
+                    c.line(pts[i - 1][k], pts[i][k], -pts[i][k][2], 1.9)
+            for r in (p, q):
+                c.dot(r, 1.5 + r[2] * 0.5)
+        _animal(c, animal, 10, 98, 34, 24)
+        _text(c, 84, 104, name, 10 if len(name) < 7 else 8.5)
+        _text(c, 84, 117, f"{chromosomes} chrom.", 7.5)
+    return draw
+
+
+# ---------------- Scenes ----------------
+
+
+def _cloud(c, cx, cy, k):
+    for dx, dy, r in ((-14, 3, 9), (-4, -4, 12), (9, -1, 10), (18, 4, 7), (2, 5, 9)):
+        c.d.ellipse(((cx + (dx - r) * k) * S, (cy + (dy - r) * k) * S, (cx + (dx + r) * k) * S, (cy + (dy + r) * k) * S), fill=255)
+    c.d.rectangle(((cx - 16 * k) * S, (cy + 4 * k) * S, (cx + 19 * k) * S, (cy + 11 * k) * S), fill=255)
+
+
+def _rain(c, t):
+    """Rain falling from two clouds, splashing on the ground, with one flash of lightning."""
+    rnd = _rand(7)
+    ground = 112
+    for i in range(26):
+        x0, ph, sp = 10 + rnd() * 108, rnd(), 1 + int(rnd() * 2)
+        y = 34 + ((ph + t * sp) % 1) * (ground - 34)
+        x = x0 - (y - 34) * 0.12
+        if y > ground - 4:                                    # splash
+            c.line((x - 3, ground - 3), (x, ground), 0, 0.9)
+            c.line((x + 3, ground - 3), (x, ground), 0, 0.9)
+        else:
+            c.line((x, y), (x - 1.2, y + 7), 0, 1.0)
+    c.line((8, ground + 1), (120, ground + 1), 0, 1.0)
+    for i, x in enumerate((36, 88)):                          # puddle ripples
+        r = 4 + ((t * 2 + i * 0.5) % 1) * 12
+        c.d.ellipse(((x - r) * S, (ground + 5 - r * 0.25) * S, (x + r) * S, (ground + 5 + r * 0.25) * S), outline=255, width=S)
+    _cloud(c, 42, 24, 1.15)
+    _cloud(c, 90, 20, 0.95)
+    if 0.55 <= t < 0.62:                                      # lightning
+        pts = [(78, 32), (70, 52), (78, 52), (66, 80), (74, 80), (60, 104)]
+        for a, b in zip(pts, pts[1:]):
+            c.line(a, b, 0, 1.6)
+
+
+def _shooting_stars(c, t):
+    rnd = _rand(3)
+    for i in range(38):                                       # twinkling sky
+        x, y, ph = 6 + rnd() * 116, 6 + rnd() * 116, rnd()
+        r = 0.6 + 0.9 * (0.5 + 0.5 * math.sin(TAU * (t * 2 + ph)))
+        if r > 0.8:
+            c.dot((x, y), r)
+    for start, x0, y0, dx, dy in ((0.0, 110, 10, -1.0, 0.55), (0.35, 120, 40, -1.0, 0.35), (0.65, 70, 6, -0.6, 0.8)):
+        u = (t - start) % 1
+        if u > 0.45:
+            continue
+        u /= 0.45
+        hx, hy = x0 + dx * 100 * u, y0 + dy * 100 * u
+        for k in range(10):                                   # tail: dots getting smaller
+            tx, ty = hx - dx * k * 3.2, hy - dy * k * 3.2
+            c.dot((tx, ty), max(0.4, 1.9 - k * 0.17))
+        c.dot((hx, hy), 2.4)
+
+
+def _world(c, t):
+    """The Earth turning, with real coastlines (Natural Earth), tilted 23 degrees."""
+    import worldmap
+    bob = math.sin(TAU * t) * 3
+    cx, cy, r = 64, 58 + bob, 46
+    tilt = math.radians(23.4)
+    ct, st = math.cos(tilt), math.sin(tilt)
+    rot = 360 * t
+    small = Image.new("L", (W, H), 0)
+    px = small.load()
+    for yy in range(int(cy - r), int(cy + r) + 1):
+        for xx in range(int(cx - r), int(cx + r) + 1):
+            x, y = (xx - cx) / r, (cy - yy) / r
+            d2 = x * x + y * y
+            if d2 > 1 or not (0 <= xx < W and 0 <= yy < H):
+                continue
+            z = math.sqrt(1 - d2)
+            y2, z2 = y * ct + z * st, -y * st + z * ct     # undo the axis tilt
+            lat = math.degrees(math.asin(max(-1, min(1, y2))))
+            lon = (math.degrees(math.atan2(x, z2)) - rot + 540) % 360 - 180
+            if worldmap.is_land(lat, lon):
+                px[xx, yy] = 255
+    c.img.paste(small.resize((W * S, H * S), Image.NEAREST))
+    c.d.ellipse(((cx - r - 1) * S, (cy - r - 1) * S, (cx + r + 1) * S, (cy + r + 1) * S), outline=255, width=int(1.2 * S))
+    _shadow(c, 64, 115, 14 - bob)
+
+
+# ---------------- 3D printing timelapse ----------------
+
+
+def _print_job(kind):
+    """A printer builds the object layer by layer, then shows it finished."""
+    def contour(h):
+        n = 28
+        if kind == "vase":
+            r = 0.42 + 0.2 * math.sin(h * math.pi * 1.6 + 0.3)
+            return [(r * math.cos(TAU * i / n), r * math.sin(TAU * i / n)) for i in range(n)]
+        if kind == "pawn":
+            prof = [(0, .6), (.12, .55), (.18, .35), (.5, .22), (.62, .34), (.66, .2), (.8, .3), (.92, .28), (1, .05)]
+            for (h0, r0), (h1, r1) in zip(prof, prof[1:]):
+                if h <= h1:
+                    r = r0 + (r1 - r0) * (h - h0) / (h1 - h0)
+                    break
+            return [(r * math.cos(TAU * i / n), r * math.sin(TAU * i / n)) for i in range(n)]
+        if kind == "star":
+            tw = h * 1.2
+            return [((0.62 if i % 2 == 0 else 0.27) * math.cos(TAU * i / 10 + tw),
+                     (0.62 if i % 2 == 0 else 0.27) * math.sin(TAU * i / 10 + tw)) for i in range(10)]
+        # heart
+        k = 0.036 * (1 - 0.25 * h)
+        pts = []
+        for i in range(n):
+            a = TAU * i / n
+            x = 16 * math.sin(a) ** 3
+            y = 13 * math.cos(a) - 5 * math.cos(2 * a) - 2 * math.cos(3 * a) - math.cos(4 * a)
+            pts.append((x * k, -y * k))
+        return pts
+
+    height = {"vase": 1.5, "pawn": 1.4, "star": 1.1, "heart": 0.7}[kind]
+    cam = 0.5
+
+    def proj(x, y, z, spin):
+        x, z = x * math.cos(spin) - z * math.sin(spin), x * math.sin(spin) + z * math.cos(spin)
+        y2 = y * math.cos(cam) - z * math.sin(cam)
+        z2 = y * math.sin(cam) + z * math.cos(cam)
+        k = 6 / (6 + z2)
+        return 64 + x * k * 40, 92 - y2 * k * 40, z2
+
+    def draw(c, t):
+        build = min(1.0, t / 0.8)
+        spin = 0.3
+        layers = 18
+        # build plate
+        plate = [proj(x, 0, z, spin) for x, z in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
+        for a, b in zip(plate, plate[1:] + plate[:1]):
+            c.line(a, b, 0, 1.2)
+        done = int(build * layers)
+        for L in range(done + 1):
+            h = min(build, L / layers)
+            pts = [proj(x, h * height, z, spin) for x, z in contour(h)]
+            for a, b in zip(pts, pts[1:] + pts[:1]):
+                c.line(a, b, a[2], 1.0)
+        if build < 1:
+            # nozzle runs round the newest layer, gantry rail above it
+            ring = contour(build)
+            k = int((t * 0.8 * len(ring) * layers / 0.8) % len(ring))
+            nx, ny, _ = proj(ring[k][0], build * height + 0.05, ring[k][1], spin)
+            c.d.polygon([((nx - 3) * S, (ny - 4) * S), ((nx + 3) * S, (ny - 4) * S), (nx * S, ny * S)], fill=255)
+            c.d.rectangle(((nx - 5) * S, (ny - 11) * S, (nx + 5) * S, (ny - 4) * S), outline=255, width=S)
+            c.line((10, ny - 13), (118, ny - 13), 0, 1.2)
+            c.line((10, ny - 16), (118, ny - 16), 0, 0.8)
+        else:
+            _text(c, 64, 12, "DONE", 9)
+    return draw
+
+
 PATTERNS = {
-    "cube": ("Cube", _solid(_cube(), (1, 1, 0))),
-    "diamond": ("Diamond", _solid(_octahedron(), (0, 1, 0), scale=32)),
-    "pyramid": ("Pyramid", _solid(_pyramid(), (0, 1, 0), scale=25)),
-    "icosahedron": ("Crystal ball", _solid(_icosahedron(), (1, 1, 0), scale=34, dots=1.2)),
-    "dodecahedron": ("Dodecahedron", _solid(_dodecahedron(), (0, 1, 1), scale=34, dots=1.0)),
-    "torus": ("Donut", _solid(_torus(), (1, 1, 0), scale=35, base=1.0, dots=0, shadow=False)),
-    "globe": ("Globe", _solid(_globe(), (0, 1, 0), scale=33, base=1.0, dots=0)),
-    "tesseract": ("4D hypercube", _tesseract),
-    "atom": ("Atom", _atom),
-    "helix": ("DNA helix", _helix),
-    "orbit": ("Cube with moons", _cubes_orbit),
-    "tunnel": ("Tunnel", _tunnel),
+    # key: (label, drawing function, group on the phone page)
+    "cube": ("Cube", _solid(_cube(), (1, 1, 0)), "Shapes"),
+    "diamond": ("Diamond", _solid(_octahedron(), (0, 1, 0), scale=32), "Shapes"),
+    "pyramid": ("Pyramid", _solid(_pyramid(), (0, 1, 0), scale=25), "Shapes"),
+    "icosahedron": ("Crystal ball", _solid(_icosahedron(), (1, 1, 0), scale=34, dots=1.2), "Shapes"),
+    "dodecahedron": ("Dodecahedron", _solid(_dodecahedron(), (0, 1, 1), scale=34, dots=1.0), "Shapes"),
+    "torus": ("Donut", _solid(_torus(), (1, 1, 0), scale=35, base=1.0, dots=0, shadow=False), "Shapes"),
+    "globe": ("Wire globe", _solid(_globe(), (0, 1, 0), scale=33, base=1.0, dots=0), "Shapes"),
+    "tesseract": ("4D hypercube", _tesseract, "Shapes"),
+    "atom": ("Atom", _atom, "Shapes"),
+    "helix": ("DNA helix", _helix, "Shapes"),
+    "orbit": ("Cube with moons", _cubes_orbit, "Shapes"),
+    "tunnel": ("Tunnel", _tunnel, "Shapes"),
+    "world": ("World globe", _world, "Scenes"),
+    "rain": ("Rain", _rain, "Scenes"),
+    "meteors": ("Shooting stars", _shooting_stars, "Scenes"),
+    **{f"dna_{k}": (v[0].title(), _dna(k), "Animal DNA") for k, v in ANIMALS.items()},
+    "print_vase": ("Vase", _print_job("vase"), "3D printing"),
+    "print_pawn": ("Chess pawn", _print_job("pawn"), "3D printing"),
+    "print_star": ("Twisted star", _print_job("star"), "3D printing"),
+    "print_heart": ("Heart", _print_job("heart"), "3D printing"),
 }
 
 

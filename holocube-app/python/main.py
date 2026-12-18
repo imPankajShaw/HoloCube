@@ -473,7 +473,7 @@ def public_state():
                     "drawing": content["drawing"] is not None},
             "anim_frames": len(content["animation"]),
             "shapes": dict(state["shapes"]),
-            "shape_list": [[k, v[0]] for k, v in shapes.PATTERNS.items()],
+            "shape_list": [[k, v[0], v[2]] for k, v in shapes.PATTERNS.items()],
             "max_frames": info["max_frames"],
             "live_fps": info["live_fps"],
             "weather": {"place": clock_face.weather["place"], "temp": clock_face.temp_text(state["settings"]["temp_unit"]),
