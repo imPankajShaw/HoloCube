@@ -38,12 +38,13 @@ function applyState(s) {
   $('text-size').value = String(s.text.size);
   $('lyr-fx').value = st.lyrics_fx || 'notes';
   $('s-leds').checked = st.leds !== false;
+  renderShapes(s);
   $('c-style').value = st.clock_style || 'switch';
   if (document.activeElement !== $('c-city')) $('c-city').value = st.clock_city || '';
   $('c-seconds').checked = st.clock_seconds !== false;
   $('c-24h').checked = st.clock_24h !== false;
   $('c-unit').value = st.temp_unit || 'c';
-  $('c-spin').value = st.clock_spin || 'ledfan';
+  $('c-spin').value = st.clock_spin || 'holo';
   $('c-spin-fps').value = String(st.spin_fps || 12);
   const w = s.weather || {};
   $('c-weather').textContent = w.temp ? `Now ${w.temp}${w.place ? ' in ' + w.place : ''} (open-meteo.com, every 15 min)`
@@ -609,6 +610,33 @@ function startLevels() {
     ui.send_message('audio_levels', { levels });
   }, 66);
 }
+
+// ---------- 3D shapes ----------
+function renderShapes(s) {
+  const sh = s.shapes || {};
+  const grid = $('shape-grid');
+  if (grid.childElementCount !== (s.shape_list || []).length) {
+    grid.innerHTML = '';
+    for (const [key, label] of s.shape_list || []) {
+      const b = document.createElement('button');
+      b.textContent = label;
+      b.dataset.shape = key;
+      b.addEventListener('click', () => ui.send_message('set_shapes', { pattern: key }));
+      grid.appendChild(b);
+    }
+  }
+  for (const b of grid.children) b.classList.toggle('sel', !sh.cycle && b.dataset.shape === sh.pattern);
+  $('sh-cycle').checked = !!sh.cycle;
+  if (document.activeElement !== $('sh-cycle-s')) $('sh-cycle-s').value = sh.cycle_s || 12;
+  $('sh-fps').value = sh.fps || 15;
+  $('sh-fps-val').textContent = (sh.fps || 15) + ' fps';
+}
+$('sh-cycle').addEventListener('change', () =>
+  ui.send_message('set_shapes', { cycle: $('sh-cycle').checked, cycle_s: Number($('sh-cycle-s').value) || 12 }));
+$('sh-cycle-s').addEventListener('change', () =>
+  ui.send_message('set_shapes', { cycle_s: Number($('sh-cycle-s').value) || 12, show: false }));
+$('sh-fps').addEventListener('input', () => ($('sh-fps-val').textContent = $('sh-fps').value + ' fps'));
+$('sh-fps').addEventListener('change', () => ui.send_message('set_shapes', { fps: Number($('sh-fps').value), show: false }));
 
 // ---------- clock ----------
 function sendClock() {

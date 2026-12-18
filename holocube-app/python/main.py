@@ -30,17 +30,18 @@ import time
 from arduino.app_utils import App, Bridge
 from arduino.app_bricks.web_ui import WebUI
 import clock_face
+import shapes
 from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageOps, ImageSequence, features
 
 W = H = 128
 SAFE = 118            # visible area inside the 25 mm cube (pixels, centred)
 PAGE_BYTES = 128
-ROTATING = ["clock", "image", "animation", "text", "drawing"]
+ROTATING = ["clock", "shapes", "image", "animation", "text", "drawing"]
 
 # ---------------- State (changed from the phone page) ----------------
 lock = threading.RLock()
 state = {
-    "modes": {"clock": True, "image": False, "animation": False, "text": False,
+    "modes": {"clock": True, "shapes": False, "image": False, "animation": False, "text": False,
               "drawing": False, "lyrics": False, "notifications": True},
     "settings": {"brightness": 255, "flip_tb": True, "flip_lr": False,
                  "invert": False, "style": "solid", "threshold": 0,
@@ -48,9 +49,11 @@ state = {
                  "leds": True, "led_brightness": 7,
                  "clock_style": "switch", "clock_city": "", "temp_unit": "c",
                  "clock_seconds": True, "clock_24h": True, "tz": "",
-                 "clock_spin": "ledfan", "spin_fps": 12},
+                 "clock_spin": "holo", "spin_fps": 12},
     "text": {"value": "HoloCube", "size": 0},
     "anim_fps": 12,
+    # 3D shapes: one pattern, or "play all" changes pattern every cycle_s seconds
+    "shapes": {"pattern": "cube", "cycle": False, "cycle_s": 12, "fps": 15},
 }
 content = {"image": None, "animation": [], "drawing": None}
 versions = {k: 0 for k in ROTATING + ["lyrics", "settings"]}
@@ -469,6 +472,8 @@ def public_state():
                     "animation": len(content["animation"]) > 0,
                     "drawing": content["drawing"] is not None},
             "anim_frames": len(content["animation"]),
+            "shapes": dict(state["shapes"]),
+            "shape_list": [[k, v[0]] for k, v in shapes.PATTERNS.items()],
             "max_frames": info["max_frames"],
             "live_fps": info["live_fps"],
             "weather": {"place": clock_face.weather["place"], "temp": clock_face.temp_text(state["settings"]["temp_unit"]),
@@ -773,8 +778,11 @@ def choose():
         return ("lyrics", versions["lyrics"], sv), "lyrics"
     if s["modes"]["text"] and now < typing["focus_until"]:
         return ("text", sv), "text"
+    if s["modes"]["shapes"] and now < shape_focus["until"]:
+        rotation["since"] = now
+        return ("shapes", shape_now(now), s["shapes"]["fps"], sv), "shapes"
     available = [m for m in ROTATING if s["modes"][m] and (
-        (m == "text") or (m == "clock") or (m == "image" and content["image"] is not None) or
+        (m == "text") or (m == "clock") or (m == "shapes") or (m == "image" and content["image"] is not None) or
         (m == "animation" and content["animation"]) or
         (m == "drawing" and content["drawing"] is not None))]
     if not available:
@@ -785,6 +793,8 @@ def choose():
     m = available[rotation["index"] % len(available)]
     if m == "text":   # the text view handles its own changes (see text_tick)
         return ("text", sv), m
+    if m == "shapes":
+        return ("shapes", shape_now(now), state["shapes"]["fps"], sv), m
     if m == "clock":  # redraw every second (or minute), and when the temperature changes
         st = s["settings"]
         style = clock_style_now(now)
@@ -794,6 +804,37 @@ def choose():
         tick = int(now) if st["clock_seconds"] else int(now // 60)
         return ("clock", tick, style, clock_face.weather["at"], sv), m
     return (m, versions[m], sv), m
+
+
+SHAPE_FRAMES = 28
+shape_focus = {"until": 0.0}
+
+
+def shape_now(now):
+    sh = state["shapes"]
+    if sh["cycle"]:
+        names = list(shapes.PATTERNS)
+        return names[int(now // max(4, sh["cycle_s"])) % len(names)]
+    return sh["pattern"] if sh["pattern"] in shapes.PATTERNS else "cube"
+
+
+def on_set_shapes(sid, data):
+    with lock:
+        sh = state["shapes"]
+        if data.get("pattern") in shapes.PATTERNS:
+            sh["pattern"] = data["pattern"]
+            sh["cycle"] = False
+        if "cycle" in data:
+            sh["cycle"] = bool(data["cycle"])
+        if "cycle_s" in data:
+            sh["cycle_s"] = max(4, min(120, int(data["cycle_s"])))
+        if "fps" in data:
+            sh["fps"] = max(2, min(30, int(data["fps"])))
+        if data.get("show", True):
+            state["modes"]["shapes"] = True
+            # show it now, not when the rotation gets round to it
+            shape_focus["until"] = time.time() + max(10, state["settings"]["rotate_s"])
+    broadcast()
 
 
 def clock_style_now(now):
@@ -879,6 +920,10 @@ def loop():
                                                     SPIN_FRAMES, SAFE, st["temp_unit"], st["clock_24h"])
                     snapshot = frames[0]
                 fps = max(2, min(30, state["settings"]["spin_fps"]))
+            elif kind == "shapes":
+                if shown["anim_key"] != key[:2]:
+                    frames = shapes.frames(key[1], SHAPE_FRAMES)
+                fps = key[2]
             elif kind == "image":
                 snapshot = picture_image(content["image"])
             elif kind == "drawing":
@@ -908,6 +953,12 @@ def loop():
                         upload(1 + i, f)
                     shown["anim_key"] = key
                 Bridge.call("hc_play", 1, SPIN_FRAMES, fps, 0)
+            elif kind == "shapes":
+                if shown["anim_key"] != key[:2]:
+                    for i, f in enumerate(frames):
+                        upload(1 + i, f)
+                    shown["anim_key"] = key[:2]
+                Bridge.call("hc_play", 1, SHAPE_FRAMES, fps, 0)
             elif kind == "animation":
                 if shown["anim_key"] != key:
                     for i, f in enumerate(frames):
@@ -924,5 +975,6 @@ def loop():
     time.sleep(0.05)
 
 
+ui.on_message("set_shapes", on_set_shapes)
 setup()
 App.run(user_loop=loop)

@@ -30,6 +30,7 @@ Each mode has its own on/off switch on the phone page.
 | Mode | What you get |
 |---|---|
 | **Clock** (default) | A vintage analog dial (Roman numerals, minute track, moon-tipped hands) that takes turns with a digital clock, plus the date and the outside temperature. |
+| **3D shapes** | Wireframe 3D objects that turn and float: cube, diamond, pyramid, crystal ball, dodecahedron, donut, globe, 4D hypercube, atom, DNA helix, cube with moons and a tunnel. Pick one, or play them all in turn. |
 | **Text** | Live text: it appears on the cube as you type, auto-sized and wrapped. Long text scrolls up line by line. |
 | **Image** | Any photo or picture, converted to clean black and white (Solid, Outline or Shading style). |
 | **Animation / video** | Animated GIFs or short videos (up to 29 frames), played by the board at full speed. |
@@ -38,7 +39,7 @@ Each mode has its own on/off switch on the phone page.
 | **Notifications** | Type a title and message; it pops up over everything for a few seconds. |
 | **LED matrix** | The 8 × 13 LEDs on the UNO Q pulse with the music during lyrics or animations, and glow softly otherwise. |
 
-When several of Clock, Image, Animation, Text and Drawing are on, they take turns. Notifications interrupt everything,
+When several of Clock, 3D shapes, Image, Animation, Text and Drawing are on, they take turns. Notifications interrupt everything,
 and lyrics take over while a song plays.
 
 ## Parts
@@ -168,14 +169,29 @@ The clock is on when the app starts, so the cube always shows something.
 - **Town for the temperature**: type your town and press Save. Left empty, the board guesses the location from its
   internet address. The temperature comes from [Open-Meteo](https://open-meteo.com) (free, no account) every 15 minutes.
   The board has no temperature sensor, so this is the outside temperature.
-- **Spin**: "LED fan clock" (default) looks like a USB LED clock fan: a dotted rim, dot-matrix 12 / 3 / 6 / 9,
+- **Spin**: "LED fan clock" looks like a USB LED clock fan: a dotted rim, dot-matrix 12 / 3 / 6 / 9,
   hands made of LED dots and a round hub, with a gap sweeping round the rim like the blade passing.
-  "Hologram rings" draws the vintage dial in rings of light with three dotted blades sweeping round. "Whole dial turns" rotates the face,
+  "Hologram rings" (default) draws the vintage dial in rings of light with three dotted blades sweeping round. "Whole dial turns" rotates the face,
   and "Turntable (3D)" turns it round its upright axis. Slow, Medium or Fast speed. The board plays the 24 frames of a turn itself and they are redrawn once a minute
   (the second hand is left out while spinning). "Off" shows a still dial with a second hand.
 - **Seconds**, **24-hour**, **°C / °F**.
 
 The clock uses your phone's time zone, which the page sends to the board when you open it.
+
+### 3D shapes
+Tap a shape and it appears in the cube, turning and gently floating above a small shadow. Each shape is one seamless
+loop of 28 frames that the board plays by itself, so it runs smoothly. **Play all** changes to the next shape every
+few seconds (set the time next to it). **Speed** sets how fast they turn (frames per second).
+
+| Shape | What it does |
+|---|---|
+| Cube, Diamond, Pyramid, Crystal ball, Dodecahedron | Turn on their axes and float up and down. |
+| Donut, Globe | A wire torus tumbling, a latitude/longitude globe spinning. |
+| 4D hypercube | A tesseract turning in the fourth dimension: the inner cube turns inside out through the outer one. |
+| Atom | Three electrons racing round tilted orbits. |
+| DNA helix | A double helix with rungs, turning. |
+| Cube with moons | Three small cubes orbit a big one. |
+| Tunnel | Flying through turning squares. |
 
 ### Text
 Type in the box and it appears on the cube as you type, in the biggest size that fits. Once the text is too long,
@@ -357,6 +373,7 @@ holocube-app/            the App Lab app
   sketch/sketch.yaml     board profile (App Lab adds the U8g2 library line)
   python/main.py         Linux side: web server, rendering, lyrics, LED logic
   python/clock_face.py   vintage dial, digital clock, weather lookup
+  python/shapes.py       3D wireframe shapes (perspective, depth-shaded lines)
   python/fonts/          Noto fonts for Indian scripts (OFL)
   assets/                phone page: index.html, app.js, style.css, libs/
 hardware-test/           wiring test sketch

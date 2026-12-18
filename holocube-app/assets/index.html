@@ -45,6 +45,21 @@
       <p class="hint" id="c-weather">Outside temperature from open-meteo.com, updated every 15 minutes.</p>
     </section>
 
+    <!-- 3D shapes -->
+    <section class="card" data-mode="shapes">
+      <div class="head"><h2>3D shapes</h2><label class="switch"><input type="checkbox" data-toggle="shapes"><span></span></label></div>
+      <div class="shape-grid" id="shape-grid"></div>
+      <div class="row toggles">
+        <label><input type="checkbox" id="sh-cycle"> Play all, change every</label>
+        <label><input type="number" id="sh-cycle-s" min="4" max="120" value="12"> s</label>
+      </div>
+      <div class="row">
+        <label>Speed <input type="range" id="sh-fps" min="4" max="30" value="15"></label>
+        <span id="sh-fps-val">15 fps</span>
+      </div>
+      <p class="hint">Tap a shape to show it in the cube. It turns and floats by itself; the board plays it at full speed.</p>
+    </section>
+
     <!-- Text -->
     <section class="card" data-mode="text">
       <div class="head"><h2>Text</h2><label class="switch"><input type="checkbox" data-toggle="text"><span></span></label></div>
