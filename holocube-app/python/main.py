@@ -955,12 +955,16 @@ def loop():
                 Bridge.call("hc_play", 1, SPIN_FRAMES, fps, 0)
             elif kind == "shapes":
                 if shown["anim_key"] != key[:2]:
+                    # stop the old pattern first (show the new one's first frame), otherwise the
+                    # board keeps playing while its frames are overwritten and both get mixed
+                    show(frames[0])
                     for i, f in enumerate(frames):
                         upload(1 + i, f)
                     shown["anim_key"] = key[:2]
                 Bridge.call("hc_play", 1, SHAPE_FRAMES, fps, 0)
             elif kind == "animation":
                 if shown["anim_key"] != key:
+                    show(frames[0])                 # stop what was playing before overwriting it
                     for i, f in enumerate(frames):
                         upload(1 + i, f)
                     shown["anim_key"] = key
